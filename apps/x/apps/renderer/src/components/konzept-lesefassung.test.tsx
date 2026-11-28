@@ -162,6 +162,15 @@ describe('Lesefassung: In Rowboat öffnen', () => {
     delete (window as unknown as { ipc?: unknown }).ipc
   })
 
+  it('der Knopf steht direkt hinter dem Text des Streifens, nicht am rechten Rand', () => {
+    render(<KonzeptLesefassung html={HTML} path="knowledge/a.html" />)
+    const knopf = screen.getByRole('button', { name: 'In Rowboat öffnen' })
+    const text = knopf.previousElementSibling as HTMLElement
+    expect(text.textContent).toMatch(/^Lesefassung:/)
+    expect(text.className).not.toMatch(/flex-1/)
+    expect(knopf.className).toMatch(/bg-primary/)
+  })
+
   it('ohne Pfad kein Knopf', () => {
     render(<KonzeptLesefassung html={HTML} />)
     expect(screen.queryByRole('button', { name: 'In Rowboat öffnen' })).toBeNull()

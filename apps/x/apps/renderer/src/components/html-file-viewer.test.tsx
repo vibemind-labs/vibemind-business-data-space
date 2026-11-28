@@ -67,6 +67,9 @@ it('ohne Gastbereich: Lesefassung statt Seite, weder Gast noch Rahmen, Kopfzeile
   expect(await screen.findByText('Mein Konzept')).toBeInTheDocument()
   expect(container.querySelector('webview')).toBeNull()
   expect(container.querySelector('iframe')).toBeNull()
+  // Die Lesefassung bekommt den Pfad: Knopf „In Rowboat öffnen" da, „Im Graphen zeigen" in der Kopfzeile auch.
+  expect(screen.getByRole('button', { name: 'In Rowboat öffnen' })).toBeInTheDocument()
+  expect(screen.getByText('Im Graphen zeigen')).toBeInTheDocument()
 })
 
 it('Gast beendet: Element weg, Hinweis, "Neu laden" hängt einen neuen Gast mit ?v=1 ein', async () => {

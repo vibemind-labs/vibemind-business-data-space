@@ -105,12 +105,14 @@ export function KonzeptLesefassung({ html, path }: { html: string; path?: string
   return (
     <div className="absolute inset-0 overflow-auto bg-background" data-testid="konzept-lesefassung">
       <div className="sticky top-0 flex flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-1 text-xs text-muted-foreground">
-        <span className="flex-1">Lesefassung: Skripte und Gestaltung des Konzepts sind hier aus, Links nur als Text.</span>
+        <span>Lesefassung: Skripte und Gestaltung des Konzepts sind hier aus, Links nur als Text.</span>
+        {/* Direkt hinter dem Text, nicht am rechten Rand: in breiten Fenstern lag er dort außer Sicht. */}
         {path && (
           <button
             type="button"
             onClick={oeffnen}
-            className="rounded border border-border bg-background px-2 py-0.5 text-foreground hover:bg-accent"
+            data-testid="konzept-in-rowboat-oeffnen"
+            className="shrink-0 rounded-md bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/90"
           >
             In Rowboat öffnen
           </button>
