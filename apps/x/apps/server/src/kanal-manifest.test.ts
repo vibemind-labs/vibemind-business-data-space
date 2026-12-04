@@ -38,6 +38,10 @@ describe('Kanal-Manifest', () => {
     expect(manifest.server).not.toContain('turns:unsubscribe');
   });
 
+  it('der Server bedient die Bildmodell-Liste', () => {
+    expect(manifest.server).toContain('models:listImageModels');
+  });
+
   it('die eingecheckte kanal-manifest.json ist aktuell (sonst: pnpm --filter @x/server kanal-manifest)', () => {
     const datei = JSON.parse(fs.readFileSync(manifestDatei, 'utf8'));
     expect(datei).toEqual(manifest);

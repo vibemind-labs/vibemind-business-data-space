@@ -650,6 +650,7 @@
     "models:getConfig",
     "models:list",
     "models:listForProvider",
+    "models:listImageModels",
     "models:removeProvider",
     "models:setProvider",
     "models:test",
