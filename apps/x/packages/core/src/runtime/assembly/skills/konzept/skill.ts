@@ -19,6 +19,7 @@ A concept is ONE self-contained \`.html\` file in the knowledge folder. Rowboat 
 5. **Order inside the file:** \`<title>\` → data block → \`<style>\` → content → \`<script>\`.
 6. **Never invent people or details.** Use no names, contact data or customer details the user did not explicitly give you.
 7. **Do not open the file yourself.** The pane opens and reloads by itself when you write or edit a \`knowledge/**.html\` file. Do not call \`app-navigation\`. After writing, say in ONE sentence what you made or changed. Never paste the HTML into the chat.
+8. **No shell commands on concepts.** Never use \`executeCommand\` on anything under \`knowledge/Konzepte/\` — not to read, not to check, not to clean up. Use only \`file-readText\` and \`file-editText\`. A command on this folder needs the user's approval every time and stops the run. Do not create helper files (such as \`tmp/…\` scripts) for a concept.
 
 ## The data block
 
@@ -81,13 +82,13 @@ Replace the title text and the JSON between the data-block tags; adapt \`bezuege
 
 - Use \`file-editText\` for every change — a targeted edit, never a full rewrite for a small change. If you did not just write the file yourself, re-read it with \`file-readText\` first (the user may have edited it).
 - For a video concept, edit the JSON in the data block ONLY. The template's script redraws the page.
-- After an edit, check the data block is still valid JSON and the limits above still hold.
+- After an edit, re-read the file with \`file-readText\` and look at the data block yourself: still valid JSON, the limits above still hold. No script, no command.
 
 ## Handing over to the Werkbank (Übergabe an die Werkbank)
 
 A finished video concept can be handed over to the Video-Werkbank, which builds its first outline straight from the concept. The handover is only PREPARED here: the order is created later, when the user confirms it on the Sales page. Do this **only when the user explicitly asks** (for example "Gib das Konzept an die Werkbank"). Never offer it as a side effect of writing or changing a concept, and never prepare a handover on your own initiative.
 
-1. Make sure the concept is a valid video concept (see the limits above) and saved at \`knowledge/Konzepte/<Name>.html\`.
+1. When you read the concept with \`file-readText\`, look whether it is a valid video concept (see the limits above) and saved at \`knowledge/Konzepte/<Name>.html\` — by looking, without any command. Do not check it further beforehand: the tool \`video_auftrag_aus_konzept\` reads and checks the file itself and, if something is wrong, answers with a \`fehler\` sentence that you show the user. So call the tool instead of checking with commands.
 2. If \`video.auftrag\` is already set, the concept already has an order. Say so in one sentence BEFORE preparing another handover, with the number, and note that a further handover would lead to a NEW order. Go on only if the user still wants that.
 3. **How to reach the tool:** it is NOT one of your attached tools, so do not look for it there and do not conclude it is missing because it is not attached. It is a tool of the MCP server \`rowboat-auftraege\`. First load the MCP skill with \`loadSkill\` (id \`mcp-integration\`). Then call the builtin tool \`executeMcpTool\` with exactly this input: \`{ "serverName": "rowboat-auftraege", "toolName": "video_auftrag_aus_konzept", "arguments": { "pfad": "knowledge/Konzepte/<Name>.html" } }\`. If you are unsure the server or tool exists, check with \`listMcpTools\` (input \`{ "serverName": "rowboat-auftraege" }\`). If the server or the tool is not listed there, tell the user so in one sentence and do not claim a handover.
 4. The tool is \`rowboat-auftraege:video_auftrag_aus_konzept\` and takes ONE parameter: the concept path in \`pfad\` (for example \`knowledge/Konzepte/KI im Alltag.html\`). The tool reads the file itself, so you only pass the path. It does not create an order. Its answer is either \`{ "status": "vorbereitet", "link": "<URL>", "vorgang": "<id>" }\` or \`{ "fehler": "<sentence>" }\`.
@@ -105,6 +106,7 @@ Data protection: what is in the concept goes to the video model and may end up i
 - [ ] Nothing external (no http(s) resource, no font, no image URL); images only as \`data:\`.
 - [ ] Links and note references are click handlers with \`postMessage\`, no \`href\`/\`target\`.
 - [ ] Video concept: template used, only the data block changed, 8–15 scenes, 3–5 minutes, at most 8 stages.
+- [ ] No \`executeCommand\` on concepts: read and check only with \`file-readText\`, change only with \`file-editText\`; no helper scripts.
 - [ ] Handover only on explicit request; it is only prepared, and \`video.auftrag\` is written only when the user gives you the order number.
 - [ ] No names or customer details the user did not give; one sentence to the user, no HTML in the chat, no \`app-navigation\`.
 `;

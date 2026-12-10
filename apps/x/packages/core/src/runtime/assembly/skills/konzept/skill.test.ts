@@ -102,8 +102,50 @@ describe('Fähigkeit konzept: Übergabe an die Werkbank (Bestätigung in Sales)'
     expect(abschnitt).not.toMatch(/remove any you find/);
   });
 
+  it('Übergabe Schritt 1: prüfen beim Lesen ohne Befehl, das Werkzeug prüft selbst', () => {
+    const schritt1 = abschnitt.slice(abschnitt.indexOf('\n1. '), abschnitt.indexOf('\n2. '));
+    expect(schritt1).toContain('file-readText');
+    expect(schritt1).toMatch(/without any command/);
+    expect(schritt1).toMatch(/reads and checks the file itself/);
+    expect(schritt1).toMatch(/\`fehler\` sentence/);
+    expect(schritt1).not.toMatch(/^1\. Make sure the concept is a valid video concept/m);
+  });
+
   it('beschreibt das Format von auftrag in den Grenzen', () => {
     expect(skill).not.toMatch(/always \`null\`/);
     expect(skill).toMatch(/\`auftrag\` is \`null\` or exactly 8 lowercase hex characters/);
+  });
+});
+
+describe('Fähigkeit konzept: keine Shell-Befehle auf Konzepten (Freigabe hält den Lauf an)', () => {
+  it('nennt die Regel ausdrücklich: nie executeCommand unter knowledge/Konzepte/, nur Datei-Werkzeuge', () => {
+    expect(skill).toContain('Never use `executeCommand` on anything under `knowledge/Konzepte/`');
+    expect(skill).toMatch(/not to read, not to check, not to clean up/);
+    expect(skill).toMatch(/Use only \`file-readText\` and \`file-editText\`/);
+    expect(skill).toMatch(/needs the user's approval every time and stops the run/);
+  });
+
+  it('verbietet Hilfsdateien wie tmp-Skripte für Konzepte', () => {
+    expect(skill).toMatch(/Do not create helper files[^.]*\`tmp\/…\`/);
+  });
+
+  it('Prüfen nach einer Änderung: jede Zeile zu "valid JSON" verlangt file-readText, kein Skript', () => {
+    const start = skill.indexOf('## Changing a concept');
+    const ende = skill.indexOf('## Handing over to the Werkbank');
+    expect(start).toBeGreaterThan(-1);
+    expect(ende).toBeGreaterThan(start);
+    const abschnitt = skill.slice(start, ende);
+    const pruefZeilen = abschnitt.split('\n').filter((z) => /valid JSON/.test(z));
+    expect(pruefZeilen.length).toBeGreaterThan(0);
+    for (const zeile of pruefZeilen) {
+      expect(zeile).toContain('file-readText');
+      expect(zeile).toMatch(/no script|no command/i);
+    }
+    expect(skill).not.toContain('After an edit, check the data block is still valid JSON and the limits above still hold.');
+  });
+
+  it('Checkliste „Before you finish“ enthält: kein executeCommand auf Konzepte', () => {
+    const liste = skill.slice(skill.indexOf('## Before you finish'));
+    expect(liste).toMatch(/- \[ \] No \`executeCommand\` on concepts/);
   });
 });
