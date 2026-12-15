@@ -94,12 +94,13 @@ describe('Fähigkeit konzept: Übergabe an die Werkbank (Auftrag sofort, Link na
     expect(abschnitt).not.toMatch(/confirming is the user's act/);
   });
 
-  it('Datenschutz-Absatz: bis zur Entscheidung nicht vorbereiten', () => {
-    expect(abschnitt).toMatch(/do not prepare a handover until the user has decided/);
+  it('Datenschutz-Absatz: bis zur Entscheidung das Werkzeug nicht aufrufen', () => {
+    expect(abschnitt).toMatch(/do not call the tool until the user has decided/);
+    expect(abschnitt).not.toMatch(/do not prepare a handover/);
     expect(abschnitt).not.toMatch(/do not hand over until/);
   });
 
-  it('weist auf einen vorhandenen Auftrag hin, bevor erneut vorbereitet wird', () => {
+  it('weist auf einen vorhandenen Auftrag hin, bevor erneut übergeben wird', () => {
     expect(abschnitt).toMatch(/already has an order[\s\S]*BEFORE handing it over again/);
   });
 
@@ -121,6 +122,68 @@ describe('Fähigkeit konzept: Übergabe an die Werkbank (Auftrag sofort, Link na
   it('beschreibt das Format von auftrag in den Grenzen', () => {
     expect(skill).not.toMatch(/always \`null\`/);
     expect(skill).toMatch(/\`auftrag\` is \`null\` or exactly 8 lowercase hex characters/);
+  });
+});
+
+describe('Fähigkeit konzept: Übergabe ohne Suche und ohne Hängen (offene Bitte um ein Video)', () => {
+  const abschnitt = skill.slice(
+    skill.indexOf('## Handing over to the Werkbank'),
+    skill.indexOf('## Before you finish'),
+  );
+  const liste = skill.slice(skill.indexOf('## Before you finish'));
+
+  it('Auslöser: jede Bitte um ein Video oder Erklärvideo aus einem Konzept zählt als ausdrücklicher Wunsch', () => {
+    expect(abschnitt).toMatch(
+      /Every request to turn a concept into a video or an explainer video \(Erklärvideo\), or to give it to the Werkbank, counts as such an explicit request/,
+    );
+    expect(abschnitt).toContain('"Lass eines der Konzepte als Erklärvideo erzeugen"');
+    expect(abschnitt).toContain('"Mach aus dem Konzept X ein Video"');
+    expect(abschnitt).toContain('"Gib das Konzept an die Werkbank"');
+    // ohne solche Bitte bleibt es verboten
+    expect(abschnitt).toMatch(/Without such a request, never offer it/);
+    expect(abschnitt).toMatch(/never hand a concept over on your own initiative/);
+    expect(abschnitt).not.toMatch(/\(for example "Gib das Konzept an die Werkbank"\)/);
+  });
+
+  it('Weg: nur executeMcpTool an rowboat-auftraege/video_auftrag_aus_konzept, nie im Dateisystem suchen', () => {
+    expect(abschnitt).toMatch(
+      /The only way is the call through \`executeMcpTool\` to \`rowboat-auftraege\` \/ \`video_auftrag_aus_konzept\`/,
+    );
+    expect(abschnitt).toMatch(
+      /Never search the settings, the \`config\/\` folder, \`mcp\.json\` or anywhere else in the file system for "Werkbank" or for the tool/,
+    );
+    expect(abschnitt).toMatch(/no \`file-grep\`, \`file-list\`, \`file-glob\` or \`executeCommand\` for that/);
+    expect(abschnitt).toMatch(/need the user's approval by hand and stop the run/);
+  });
+
+  it('Welches Konzept: eindeutig → Pfad; unklar → eine Frage, Auflisten erlaubt, nie selbst wählen', () => {
+    expect(abschnitt).toMatch(/If the user names the concept unambiguously, use \`knowledge\/Konzepte\/<Name>\.html\`/);
+    expect(abschnitt).toMatch(/If it is unclear \(for example "eines der Konzepte"\), ask ONE question for the name/);
+    expect(abschnitt).toMatch(/you may list \`knowledge\/Konzepte\/\` with \`file-list\` and offer the names/);
+    expect(abschnitt).toMatch(/Never pick one yourself/);
+  });
+
+  it('Hinweis vor dem Aufruf: ein Satz, wortgleich deutsch, dann direkt aufrufen ohne auf ein Ja zu warten', () => {
+    expect(abschnitt).toContain(
+      '(German: "Das Konzept geht ohne weiteren Bestätigungsschritt direkt an die Werkbank und löst sofort ein kostenpflichtiges Video aus.")',
+    );
+    // genau eine Zeile trägt Hinweis und "direkt aufrufen": ein späteres "erst auf Ja warten" ist eine Zeile
+    const zeilen = abschnitt.split('\n').filter((z) => z.includes('Das Konzept geht ohne weiteren Bestätigungsschritt'));
+    expect(zeilen).toHaveLength(1);
+    expect(zeilen[0]).toMatch(/Before the call, tell the user in ONE sentence/);
+    expect(zeilen[0]).toMatch(/Then make the call right away; do not wait for a yes\./);
+    // der Hinweis steht vor dem Aufruf
+    expect(abschnitt.indexOf('Das Konzept geht ohne weiteren')).toBeLessThan(abschnitt.indexOf('"toolName": "video_auftrag_aus_konzept"'));
+  });
+
+  it('video.auftrag bleibt unberührt nach dem Aufruf', () => {
+    expect(abschnitt).toMatch(/Do not write anything into \`video\.auftrag\` at this point/);
+  });
+
+  it('Checkliste nennt Auslöser, Konzeptwahl, Hinweis-Satz und das Suchverbot', () => {
+    expect(liste).toMatch(
+      /- \[ \] Video request: any request for a video or Erklärvideo from a concept counts as explicit; unclear concept → one question for the name, never pick one yourself; one sentence that it goes straight to the Werkbank and starts a paid video, then call \`executeMcpTool\` right away; never search settings, \`config\/\` or \`mcp\.json\` for the Werkbank\./,
+    );
   });
 });
 
