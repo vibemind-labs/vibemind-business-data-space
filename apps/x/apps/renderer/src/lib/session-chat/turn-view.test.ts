@@ -10,6 +10,7 @@ import {
   reasoningMessageId,
 } from './turn-view'
 import {
+  HUMAN_ONLY_FILE_REQUEST_LIST,
   TS,
   assistantText,
   completed,
@@ -792,6 +793,66 @@ describe('buildSessionChatState', () => {
     const tools = state.conversation.filter(isToolCall)
     expect(tools.find((t) => t.id === 'grep-1')?.status).toBe('error')
     expect(tools.find((t) => t.id === 'list-1')?.status).toBe('error')
+  })
+
+  it('describes the open permission wait from the last suspension', () => {
+    const state = buildSessionChatState([reduceTurn(humanOnlyWaitLog(T1, S1))], emptyOverlay())
+    expect(state.permissionWait).toEqual({
+      since: TS,
+      toolNames: ['file-grep', 'file-list'],
+      targets: ['/data/config'],
+    })
+  })
+
+  it('names the command of a waiting command request', () => {
+    const turn = reduceTurn([
+      created(T1, S1),
+      requested(T1, 0),
+      completed(T1, 0, assistantCalls(toolCallPart('p1', 'executeCommand', { command: 'rm -rf build' }))),
+      { type: 'tool_permission_required', turnId: T1, ts: TS, toolCallId: 'p1', toolName: 'executeCommand', request: { kind: 'command', commandNames: ['rm'] } },
+      { type: 'turn_suspended', turnId: T1, ts: TS, pendingPermissions: [{ toolCallId: 'p1', toolName: 'executeCommand', request: { kind: 'command', commandNames: ['rm'] } }], pendingAsyncTools: [], usage: {} },
+    ])
+    expect(buildSessionChatState([turn], emptyOverlay()).permissionWait?.targets).toEqual(['rm -rf build'])
+  })
+
+  it('has no permission wait while the run moves on after an answer, until it suspends again', () => {
+    const log = humanOnlyWaitLog(T1, S1)
+    log.push({ type: 'tool_permission_resolved', turnId: T1, ts: TS, toolCallId: 'grep-1', decision: 'allow', source: 'human' })
+    expect(buildSessionChatState([reduceTurn(log)], emptyOverlay()).permissionWait).toBeNull()
+    const later = '2026-07-02T10:20:00Z'
+    log.push(invocation(T1, 'grep-1', 'file-grep'), toolResult(T1, 'grep-1', 'file-grep'), {
+      type: 'turn_suspended',
+      turnId: T1,
+      ts: later,
+      pendingPermissions: [{ toolCallId: 'list-1', toolName: 'file-list', request: HUMAN_ONLY_FILE_REQUEST_LIST }],
+      pendingAsyncTools: [],
+      usage: {},
+    })
+    expect(buildSessionChatState([reduceTurn(log)], emptyOverlay()).permissionWait).toEqual({
+      since: later,
+      toolNames: ['file-list'],
+      targets: ['/data/config'],
+    })
+  })
+
+  it('has no permission wait for a run that only waits on ask-human', () => {
+    const turn = reduceTurn([
+      created(T1, S1),
+      requested(T1, 0),
+      completed(T1, 0, assistantCalls(toolCallPart('ah1', 'ask-human', { question: 'Deploy?' }))),
+      { type: 'tool_invocation_requested', turnId: T1, ts: TS, toolCallId: 'ah1', toolId: 'builtin:ask-human', toolName: 'ask-human', execution: 'async', input: { question: 'Deploy?' } },
+      { type: 'turn_suspended', turnId: T1, ts: TS, pendingPermissions: [], pendingAsyncTools: [{ toolCallId: 'ah1', toolId: 'builtin:ask-human', toolName: 'ask-human', input: { question: 'Deploy?' } }], usage: {} },
+    ])
+    const state = buildSessionChatState([turn], emptyOverlay())
+    expect(state.isWaitingOnHuman).toBe(true)
+    expect(state.permissionWait).toBeNull()
+  })
+
+  it('has no permission wait once the run was stopped or finished', () => {
+    const cancelled = buildSessionChatState([reduceTurn(humanOnlyWaitCancelledLog(T1, S1))], emptyOverlay())
+    expect(cancelled.permissionWait).toBeNull()
+    const done = buildSessionChatState([reduceTurn(completedTurnLog(T1, S1, 'q', 'a'))], emptyOverlay())
+    expect(done.permissionWait).toBeNull()
   })
 
   it('tracks reasoning only between reasoning_start and reasoning_end', () => {
