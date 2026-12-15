@@ -82,6 +82,7 @@ Replace the title text and the JSON between the data-block tags; adapt \`bezuege
 
 - Use \`file-editText\` for every change — a targeted edit, never a full rewrite for a small change. If you did not just write the file yourself, re-read it with \`file-readText\` first (the user may have edited it).
 - For a video concept, edit the JSON in the data block ONLY. The template's script redraws the page.
+- Never remove or change the element \`id="rowboat-video-rueckweg"\` or a \`bezuege\` entry ending in \` – Video]]\`; they are written by the Werkbank.
 - After an edit, re-read the file with \`file-readText\` and look at the data block yourself: still valid JSON, the limits above still hold. No script, no command.
 
 ## Handing over to the Werkbank (Übergabe an die Werkbank)

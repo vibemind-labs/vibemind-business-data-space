@@ -218,4 +218,13 @@ describe('Fähigkeit konzept: keine Shell-Befehle auf Konzepten (Freigabe hält 
     const liste = skill.slice(skill.indexOf('## Before you finish'));
     expect(liste).toMatch(/- \[ \] No \`executeCommand\` on concepts/);
   });
+
+  it('Kasten und Bezug des fertigen Videos bleiben beim Ändern unangetastet', () => {
+    const start = skill.indexOf('## Changing a concept');
+    const ende = skill.indexOf('\n## ', start + 1);
+    const aendern = skill.slice(start, ende);
+    expect(aendern).toContain(
+      '- Never remove or change the element `id="rowboat-video-rueckweg"` or a `bezuege` entry ending in ` – Video]]`; they are written by the Werkbank.',
+    );
+  });
 });
