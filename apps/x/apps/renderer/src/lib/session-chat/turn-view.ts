@@ -479,11 +479,26 @@ function toolCallPartOf(tc: ToolCallState) {
 // resolving), or cannot classify the request. Keeping this distinction here
 // prevents both a transient permission card and a false human-wait state
 // while the classifier is working.
+//
+// A human-only request (protected paths, keys, ...) is the exception: the core
+// never sends it to the classifier, so it carries no classification and waits
+// for the human even in auto mode. Without this case the run sat suspended
+// with no card to answer (see core turns/permission.ts isHumanOnlyRequest).
+function isHumanOnlyRequest(request: unknown): boolean {
+  return (
+    typeof request === 'object' &&
+    request !== null &&
+    !Array.isArray(request) &&
+    (request as { humanOnly?: unknown }).humanOnly === true
+  )
+}
+
 function permissionNeedsHuman(state: TurnState, tc: ToolCallState): boolean {
   if (!state.definition.config.humanAvailable) return false
   if (!state.definition.config.autoPermission) return true
   const permission = tc.permission
   return (
+    isHumanOnlyRequest(permission?.required.request) ||
     permission?.required.checkerError !== undefined ||
     permission?.classificationFailed === true ||
     permission?.classification?.decision === 'defer' ||
