@@ -417,6 +417,33 @@ describe("sendMessage (13.3)", () => {
         });
     });
 
+    // VibeMind Welle 1c: the surrounding app's active brand rides on the turn.
+    it("passes the message's organisation to the turn; omits it otherwise", async () => {
+        const { sessions, fake } = makeSessions();
+        const sessionId = await sessions.createSession();
+        const first = await sessions.sendMessage(sessionId, user("hi"), {
+            agent: { agentId: "copilot" },
+            autoPermission: true,
+            organisation: "markeb",
+        });
+        expect(fake.createTurnInputs[0].config).toEqual({
+            humanAvailable: true,
+            autoPermission: true,
+            organisation: "markeb",
+        });
+        fake.setLog(first.turnId, turnLog(first.turnId, sessionId, "completed"));
+        // No inheritance between turns of a session: a message without a
+        // brand starts a turn without one.
+        await sessions.sendMessage(sessionId, user("again"), {
+            agent: { agentId: "copilot" },
+            autoPermission: true,
+        });
+        expect(fake.createTurnInputs[1].config).toEqual({
+            humanAvailable: true,
+            autoPermission: true,
+        });
+    });
+
     it("a desktop turn right after a channel turn runs without automatic permission", async () => {
         const { sessions, fake } = makeSessions();
         const sessionId = await sessions.createSession();

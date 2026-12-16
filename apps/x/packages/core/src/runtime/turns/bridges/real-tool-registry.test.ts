@@ -174,6 +174,16 @@ describe("RealToolRegistry", () => {
         expect(calls[1].ctx).not.toHaveProperty("channel");
     });
 
+    // VibeMind Welle 1c: the run's active brand reaches the builtin.
+    it("passes the run's organisation into the ToolContext (and omits it without one)", async () => {
+        const { registry, calls } = makeRegistry(async () => ({ ok: 1 }));
+        const tool = (await registry.resolve(descriptor())) as SyncRuntimeTool;
+        await tool.execute({}, makeCtx({ organisation: "markeb" }));
+        await tool.execute({}, makeCtx());
+        expect(calls[0].ctx.organisation).toBe("markeb");
+        expect(calls[1].ctx).not.toHaveProperty("organisation");
+    });
+
     it("passes autorunContentForbidden into the ToolContext only when set", async () => {
         const { registry, calls } = makeRegistry(async () => ({ ok: 1 }));
         const tool = (await registry.resolve(descriptor())) as SyncRuntimeTool;

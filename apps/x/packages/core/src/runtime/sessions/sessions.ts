@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E).
+// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E), SendMessageConfig.organisation pass-through.
 import type { z } from "zod";
 import type { UserMessage } from "@x/shared/dist/message.js";
 import type { SessionOrigin } from "@x/shared/dist/origins.js";
@@ -444,6 +444,10 @@ export class SessionsImpl implements ISessions {
                 ...(config.channel === undefined
                     ? {}
                     : { channel: config.channel }),
+                // VibeMind: the message's own brand, never the previous turn's.
+                ...(config.organisation === undefined
+                    ? {}
+                    : { organisation: config.organisation }),
             },
         });
 

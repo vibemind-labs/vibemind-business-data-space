@@ -15,15 +15,20 @@ export type VertrauterMcpAufruf = { serverName: string; toolName: string; url: s
  * Die Liste steht absichtlich im Code und wird aus keiner Datei gelesen, die der Agent schreiben kann
  * (`mcp.json`, Kanal-Einstellungen o. ä.): sonst könnte er sich selbst Rückfragen ersparen.
  *
- * Einziger Eintrag: die Übergabe eines Videokonzepts an die Video-Werkbank. `video_auftrag_aus_konzept`
- * BEREITET die Übergabe nur VOR; den verbindlichen Auftrag legt erst das Ja des Betreibers in Sales an
- * (eigene Oberfläche, eigene Anmeldung). Eine zweite Rückfrage in Rowboat schützt also nichts zusätzlich.
- * Das gilt auch für Läufe ohne Menschen (Hintergrund-Agenten): sie dürfen das Werkzeug jetzt rufen und
- * erzeugen damit höchstens eine Übergabe, die ohne das Ja in Sales folgenlos bleibt. Kanal-Läufe
- * (Telegram/WhatsApp) sperrt weiterhin der Kanal-Wächter: das Werkzeug steht nicht auf `readOnlyMcpTools`.
+ * Einziger Eintrag: die Übergabe eines Videokonzepts an die Video-Werkbank. Seit dem Selbstlauf legt
+ * `video_auftrag_aus_konzept` den Auftrag in Sales SOFORT an; ein späteres Ja eines Menschen gibt es nicht
+ * mehr. Der Aufruf läuft trotzdem ohne Rückfrage in Rowboat: die Fähigkeit `konzept` ruft das Werkzeug nur
+ * auf ausdrücklichen Wunsch und sagt vorher in einem Satz, dass sofort ein kostenpflichtiges Video entsteht.
+ * Auch Läufe ohne Menschen (Hintergrund-Agenten) rufen es ohne Rückfrage und legen damit einen echten
+ * Auftrag an. Kanal-Läufe (Telegram/WhatsApp) sperrt weiterhin der Kanal-Wächter: das Werkzeug steht nicht auf
+ * `readOnlyMcpTools`.
  *
- * Wer hier ein Werkzeug ergänzt, braucht dasselbe Argument: es darf für sich allein nichts Verbindliches
- * auslösen, das Ja muss anderswo von einem angemeldeten Menschen kommen.
+ * Die Marke des Auftrags (Argument `marke`) setzt der Kern aus der aktiven Marke des Laufs
+ * (`turn_created.config.organisation`), nicht das Modell: was das Modell dort einträgt, wird verworfen
+ * (core `runtime/tools/domains/mcp-marke.ts`).
+ *
+ * Wer hier ein Werkzeug ergänzt, löst damit Aufrufe ohne Rückfrage aus und braucht dafür eine eigene
+ * Entscheidung des Betreibers.
  */
 const VERTRAUTE_MCP_WERKZEUGE: readonly VertrautesWerkzeug[] = Object.freeze([
   Object.freeze({

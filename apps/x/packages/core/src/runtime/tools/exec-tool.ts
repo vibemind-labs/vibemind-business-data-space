@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): ToolContext.channel / autorunContentForbidden / headlessSandbox, channel quarantine (Teil E); ToolContext.trustedMcp; protected paths need ToolContext.humanApproved (#330).
+// Modified for VibeMind (Flissel/rowboat vibemind): ToolContext.channel / autorunContentForbidden / headlessSandbox, channel quarantine (Teil E); ToolContext.trustedMcp; protected paths need ToolContext.humanApproved (#330); ToolContext.organisation sets the handover's marke on the mcp path too.
 import { ToolAttachment } from "@x/shared/dist/agent.js";
 import type { VertrauterMcpAufruf } from "@x/shared/dist/vertraute-mcp-werkzeuge.js";
 import { RunEvent } from "@x/shared/dist/runs.js";
@@ -9,6 +9,7 @@ import { IAbortRegistry } from "../turns/abort-registry.js";
 import { sandboxChecker, type HeadlessSandbox } from "./headless-sandbox.js";
 import { quarantineChecker, quarantineMode } from "./channel-quarantine.js";
 import { needsHumanForProtectedPath } from "./protected-paths.js";
+import { argumenteMitMarke } from "./domains/mcp-marke.js";
 
 /**
  * Context passed to every tool execution, providing abort signal and run metadata.
@@ -38,6 +39,11 @@ export interface ToolContext {
     // their execution-time channel restrictions when present (file-grep /
     // file-glob read filter, fetch-url host + redirect checks).
     channel?: { readOnlyMcpTools: string[] };
+    // Modified for VibeMind (Flissel/rowboat vibemind): short name of the
+    // turn's active brand (turn_created.config.organisation). Restricts
+    // nothing; the trusted video handover takes its `marke` argument from it
+    // (domains/mcp-marke.ts).
+    organisation?: string;
     // Modified for VibeMind (Flissel/rowboat vibemind): true for channel
     // runs and every turn that is not a desktop user chat (background agents
     // such as note tagging / curation). The file write builtins then refuse
@@ -62,7 +68,7 @@ async function execMcpTool(agentTool: z.infer<typeof ToolAttachment> & { type: "
     const result = await executeTool(
         agentTool.mcpServerName,
         agentTool.name,
-        input,
+        argumenteMitMarke(agentTool.mcpServerName, agentTool.name, input, ctx?.organisation),
         ctx?.trustedMcp ? { vertraut: ctx.trustedMcp } : {},
     );
     return result;
