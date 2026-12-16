@@ -4028,7 +4028,7 @@ describe("active brand on the turn (VibeMind Welle 1c)", () => {
         ).rejects.toThrow();
     });
 
-    it("sendOrQueueMessage: the turn keeps its brand while a second message with another brand arrives", async () => {
+    it("sendOrQueueMessage: the turn keeps its brand; a second message with another brand runs as its own turn", async () => {
         const { SessionsImpl } = await import("../sessions/sessions.js");
         const { InMemorySessionRepo } = await import("../sessions/in-memory-session-repo.js");
         const { EmitterSessionBus } = await import("../sessions/bus.js");
@@ -4050,7 +4050,10 @@ describe("active brand on the turn (VibeMind Welle 1c)", () => {
                 }),
             ],
             models: [
+                // Turn 1 (markeb): one tool call, then done.
                 respond(completedResp(assistantCalls(toolCallPart("A", "echo")))),
+                respond(completedResp(assistantText("done"))),
+                // Turn 2 (acme), promoted from the queue: one tool call, then done.
                 respond(completedResp(assistantCalls(toolCallPart("B", "echo")))),
                 respond(completedResp(assistantText("done"))),
             ],
@@ -4081,15 +4084,22 @@ describe("active brand on the turn (VibeMind Welle 1c)", () => {
         expect(second.queued).toBe(true);
         release();
 
+        let secondTurnId = "";
         await vi.waitFor(async () => {
-            const log = await repo.read(first.turnId);
+            const state = await sessions.getSession(sessionId);
+            expect(state.turns).toHaveLength(2);
+            secondTurnId = state.turns[1].turnId;
+            const log = await repo.read(secondTurnId);
             expect(log.some((e) => e.type === "turn_completed")).toBe(true);
         });
         const log = await repo.read(first.turnId);
         expect(created(log).config.organisation).toBe("markeb");
-        // The second message steered into the live turn; its brand did not.
-        expect(log.some((e) => e.type === "input_added")).toBe(true);
-        expect(contexts.map((c) => c.organisation)).toEqual(["markeb", "markeb"]);
+        // The second message did not steer the markeb turn ...
+        expect(log.some((e) => e.type === "input_added")).toBe(false);
+        // ... it ran afterwards as its own turn with its own brand.
+        const secondLog = await repo.read(secondTurnId);
+        expect(created(secondLog).config.organisation).toBe("acme");
+        expect(contexts.map((c) => c.organisation)).toEqual(["markeb", "acme"]);
         expect(sessions.listQueued(sessionId)).toEqual([]);
     });
 });

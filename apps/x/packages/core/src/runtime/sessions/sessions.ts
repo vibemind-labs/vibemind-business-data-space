@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E), SendMessageConfig.organisation pass-through.
+// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E), SendMessageConfig.organisation pass-through; a queued message steers only a live turn of the same brand.
 import type { z } from "zod";
 import type { UserMessage } from "@x/shared/dist/message.js";
 import type { SessionOrigin } from "@x/shared/dist/origins.js";
@@ -17,6 +17,7 @@ import {
     type ModelDescriptor,
     type ToolResultData,
     type TurnState,
+    TurnOrganisation,
     deriveTurnStatus,
     inlineAgentId,
     isInlineAgentRequest,
@@ -777,7 +778,7 @@ export class SessionsImpl implements ISessions {
             // advance a permission answer starts polls the same source.
             ...(sessionId === null
                 ? {}
-                : { takeInputs: () => this.drainQueuedForSteer(sessionId) }),
+                : { takeInputs: () => this.drainQueuedForSteer(sessionId, turnId) }),
         });
         if (sessionId !== null) {
             void execution.outcome.catch(() => undefined).finally(() => chatActivity.exit());
@@ -845,9 +846,10 @@ export class SessionsImpl implements ISessions {
     // Promote the pending head into a new turn once the session is settled.
     // Runs under the session lock and re-checks everything there, so it is
     // safe against every interleaving with sendOrQueueMessage (which enqueues
-    // under the same lock). The remaining entries stay queued: they steer the
-    // just-started turn at its first model-call boundary, which is the
-    // earliest the model can see them.
+    // under the same lock). The remaining entries stay queued: those directly
+    // following the head with the same brand steer the just-started turn at
+    // its first model-call boundary, which is the earliest the model can see
+    // them; the rest wait for their own turn (drainQueuedForSteer).
     private async promoteQueued(sessionId: string): Promise<void> {
         try {
             await this.sessionRepo.withLock(sessionId, async () => {
@@ -894,15 +896,36 @@ export class SessionsImpl implements ISessions {
         }
     }
 
-    // The loop-facing drain (TakeAddedInputs): hand every pending message to
-    // the live turn. Synchronous mutation — no interleaving with the
+    // The loop-facing drain (TakeAddedInputs): hand pending messages to the
+    // live turn. VibeMind Welle 1c: only the leading run of entries whose
+    // brand equals the turn's (both none counts as equal) — a message of
+    // another brand never steers this turn and nothing overtakes it; it is
+    // promoted later as its own turn with its own config. The queue mutation
+    // after the brand lookup is synchronous — no interleaving with the
     // lock-holding paths' own synchronous queue access is possible.
-    private drainQueuedForSteer(sessionId: string): AddedInput[] {
+    private async drainQueuedForSteer(sessionId: string, turnId: string): Promise<AddedInput[]> {
+        if ((this.pending.get(sessionId) ?? []).length === 0) {
+            return [];
+        }
+        let turnBrand: string | undefined;
+        try {
+            turnBrand = await this.organisationOfTurn(turnId);
+        } catch {
+            // Unreadable turn: steer nothing; the entries stay queued.
+            return [];
+        }
         const queue = this.pending.get(sessionId);
         if (!queue || queue.length === 0) {
             return [];
         }
-        const inputs = queue.splice(0).map((entry) => ({
+        let count = 0;
+        while (count < queue.length && brandForSteer(queue[count].config.organisation) === turnBrand) {
+            count += 1;
+        }
+        if (count === 0) {
+            return [];
+        }
+        const inputs = queue.splice(0, count).map((entry) => ({
             message: entry.message,
             ...(entry.config.origin === undefined
                 ? {}
@@ -910,6 +933,17 @@ export class SessionsImpl implements ISessions {
         }));
         this.publishQueue(sessionId);
         return inputs;
+    }
+
+    // The brand a turn runs under (turn_created.config.organisation), as
+    // compared for steering. Immutable for the turn's lifetime.
+    private async organisationOfTurn(turnId: string): Promise<string | undefined> {
+        const turn = await this.turnRuntime.getTurn(turnId);
+        const created = turn.events[0];
+        if (created?.type !== "turn_created") {
+            throw new Error(`turn ${turnId} has no turn_created event`);
+        }
+        return brandForSteer(created.config.organisation);
     }
 
     private publishQueue(sessionId: string): void {
@@ -928,6 +962,13 @@ export class SessionsImpl implements ISessions {
             entry,
         });
     }
+}
+
+// VibeMind Welle 1c: the brand compared for steering — the valid short name,
+// or undefined. An invalid value on a message counts as no brand here (turn
+// creation still rejects it when the message starts its own turn).
+function brandForSteer(organisation: string | undefined): string | undefined {
+    return TurnOrganisation.safeParse(organisation).success ? organisation : undefined;
 }
 
 function errorMessage(error: unknown): string {

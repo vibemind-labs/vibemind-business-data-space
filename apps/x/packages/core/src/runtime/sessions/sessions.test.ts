@@ -68,6 +68,7 @@ function createdEvent(turnId: string, input: CreateTurnInput): TEvent {
             humanAvailable: input.config.humanAvailable,
             maxModelCalls: input.config.maxModelCalls ?? 20,
             ...(input.config.channel ? { channel: input.config.channel } : {}),
+            ...(input.config.organisation ? { organisation: input.config.organisation } : {}),
         },
     };
 }
@@ -1767,6 +1768,171 @@ describe("pending queue (sendOrQueueMessage, steering, promotion)", () => {
         await flush();
         // Still visible and editable rather than silently dropped.
         expect(sessions.listQueued(sessionId)).toHaveLength(1);
+    });
+
+    // VibeMind Welle 1c, Korrektur 2: a queued message steers a live turn only
+    // when both carry the same brand (both none counts as the same). Otherwise
+    // it waits and later runs as its own turn with its own config; the queue
+    // order is kept, nothing overtakes a waiting head.
+    describe("steering respects the brand (VibeMind Welle 1c)", () => {
+        const agent = { agentId: "copilot" };
+
+        function brandedSessions() {
+            const made = makeSessions();
+            const settles = new Map<string, (outcome: TurnOutcome) => void>();
+            made.fake.script = ({ turnId }) => ({
+                pending: new Promise<TurnOutcome>((resolve) => {
+                    settles.set(turnId, resolve);
+                }),
+            });
+            const takeFor = (turnId: string) => {
+                const call = made.fake.advanceCalls.find((c) => c.turnId === turnId && c.takeInputs);
+                if (!call?.takeInputs) throw new Error(`no steer source for ${turnId}`);
+                return call.takeInputs;
+            };
+            const settle = async (turnId: string, sessionId: string) => {
+                made.fake.setLog(turnId, turnLog(turnId, sessionId, "completed"));
+                settles.get(turnId)!(completedOutcome());
+                await flush();
+                await flush();
+                await flush();
+            };
+            const turnIds = () => [...made.fake.logs.keys()];
+            const brands = () => made.fake.createTurnInputs.map((c) => c.config.organisation ?? "ohne");
+            const texts = () => made.fake.createTurnInputs.map((c) => (c.input as { content: string }).content);
+            return { ...made, takeFor, settle, turnIds, brands, texts };
+        }
+
+        it("Turn mit markeb, Nachricht mit vibemind: nicht eingespeist, danach eigener Turn mit vibemind", async () => {
+            const s = brandedSessions();
+            const sessionId = await s.sessions.createSession();
+            const { turnId } = await s.sessions.sendMessage(sessionId, user("eins"), { agent, organisation: "markeb" });
+            await s.sessions.sendOrQueueMessage(sessionId, user("zwei"), { agent, organisation: "vibemind" });
+
+            expect(await s.takeFor(turnId)()).toEqual([]);
+            expect(s.sessions.listQueued(sessionId).map((q) => q.message)).toEqual([user("zwei")]);
+
+            await s.settle(turnId, sessionId);
+            expect(s.texts()).toEqual(["eins", "zwei"]);
+            expect(s.brands()).toEqual(["markeb", "vibemind"]);
+            expect(s.sessions.listQueued(sessionId)).toEqual([]);
+        });
+
+        it("Turn mit markeb, Nachricht ohne Marke: nicht eingespeist; [markeb, ohne] lässt ohne nie unter markeb laufen", async () => {
+            const s = brandedSessions();
+            const sessionId = await s.sessions.createSession();
+            const { turnId } = await s.sessions.sendMessage(sessionId, user("eins"), { agent, organisation: "markeb" });
+            await s.sessions.sendOrQueueMessage(sessionId, user("ohne"), { agent });
+            expect(await s.takeFor(turnId)()).toEqual([]);
+
+            // Queue [markeb, ohne] behind the markeb turn: only the head steers.
+            await s.sessions.sendOrQueueMessage(sessionId, user("zwei"), { agent }); // queued after "ohne"
+            expect(await s.takeFor(turnId)()).toEqual([]);
+            await s.settle(turnId, sessionId);
+            expect(s.brands()).toEqual(["markeb", "ohne"]);
+            const second = s.turnIds()[1];
+            // The two unbranded messages: the second steers the first one's turn.
+            expect(await s.takeFor(second)()).toEqual([{ message: user("zwei") }]);
+        });
+
+        it("Warteschlange [markeb, ohne] hinter einem anderen Turn: ohne steuert den markeb-Turn nicht", async () => {
+            const s = brandedSessions();
+            const sessionId = await s.sessions.createSession();
+            const { turnId } = await s.sessions.sendMessage(sessionId, user("eins"), { agent, organisation: "vibemind" });
+            await s.sessions.sendOrQueueMessage(sessionId, user("mit"), { agent, organisation: "markeb" });
+            await s.sessions.sendOrQueueMessage(sessionId, user("ohne"), { agent });
+            expect(await s.takeFor(turnId)()).toEqual([]);
+
+            await s.settle(turnId, sessionId);
+            const markebTurn = s.turnIds()[1];
+            expect(s.brands()).toEqual(["vibemind", "markeb"]);
+            expect(await s.takeFor(markebTurn)()).toEqual([]);
+            expect(s.sessions.listQueued(sessionId).map((q) => q.message)).toEqual([user("ohne")]);
+
+            await s.settle(markebTurn, sessionId);
+            expect(s.texts()).toEqual(["eins", "mit", "ohne"]);
+            expect(s.brands()).toEqual(["vibemind", "markeb", "ohne"]);
+        });
+
+        it("Turn ohne Marke, Nachricht mit markeb: nicht eingespeist, danach eigener Turn mit markeb", async () => {
+            const s = brandedSessions();
+            const sessionId = await s.sessions.createSession();
+            const { turnId } = await s.sessions.sendMessage(sessionId, user("eins"), { agent });
+            await s.sessions.sendOrQueueMessage(sessionId, user("zwei"), { agent, organisation: "markeb" });
+            expect(await s.takeFor(turnId)()).toEqual([]);
+
+            await s.settle(turnId, sessionId);
+            expect(s.brands()).toEqual(["ohne", "markeb"]);
+        });
+
+        it("gleiche Marke und beide ohne Marke: eingespeist wie bisher", async () => {
+            const s = brandedSessions();
+            const sessionId = await s.sessions.createSession();
+            const { turnId } = await s.sessions.sendMessage(sessionId, user("eins"), { agent, organisation: "markeb" });
+            await s.sessions.sendOrQueueMessage(sessionId, user("zwei"), { agent, organisation: "markeb" });
+            await s.sessions.sendOrQueueMessage(sessionId, user("drei"), { agent, organisation: "markeb" });
+            expect(await s.takeFor(turnId)()).toEqual([{ message: user("zwei") }, { message: user("drei") }]);
+            expect(s.sessions.listQueued(sessionId)).toEqual([]);
+
+            const t = brandedSessions();
+            const other = await t.sessions.createSession();
+            const plain = await t.sessions.sendMessage(other, user("eins"), { agent });
+            await t.sessions.sendOrQueueMessage(other, user("zwei"), { agent });
+            expect(await t.takeFor(plain.turnId)()).toEqual([{ message: user("zwei") }]);
+        });
+
+        it("eine ungültige Marke an der Nachricht zählt für den Vergleich wie keine", async () => {
+            const s = brandedSessions();
+            const sessionId = await s.sessions.createSession();
+            const plain = await s.sessions.sendMessage(sessionId, user("eins"), { agent });
+            await s.sessions.sendOrQueueMessage(sessionId, user("zwei"), { agent, organisation: "Marke B" });
+            expect(await s.takeFor(plain.turnId)()).toEqual([{ message: user("zwei") }]);
+
+            const t = brandedSessions();
+            const other = await t.sessions.createSession();
+            const branded = await t.sessions.sendMessage(other, user("eins"), { agent, organisation: "markeb" });
+            await t.sessions.sendOrQueueMessage(other, user("zwei"), { agent, organisation: "Marke B" });
+            expect(await t.takeFor(branded.turnId)()).toEqual([]);
+        });
+
+        it("Warteschlange [markeb, vibemind, markeb]: Reihenfolge bleibt, drei eigene Turns, kein Überholen", async () => {
+            const s = brandedSessions();
+            const sessionId = await s.sessions.createSession();
+            const { turnId } = await s.sessions.sendMessage(sessionId, user("start"), { agent });
+            await s.sessions.sendOrQueueMessage(sessionId, user("a"), { agent, organisation: "markeb" });
+            await s.sessions.sendOrQueueMessage(sessionId, user("b"), { agent, organisation: "vibemind" });
+            await s.sessions.sendOrQueueMessage(sessionId, user("c"), { agent, organisation: "markeb" });
+            expect(await s.takeFor(turnId)()).toEqual([]);
+
+            await s.settle(turnId, sessionId);
+            const turnA = s.turnIds()[1];
+            // "c" has the same brand as turn A but must not overtake "b".
+            expect(await s.takeFor(turnA)()).toEqual([]);
+            expect(s.sessions.listQueued(sessionId).map((q) => q.message)).toEqual([user("b"), user("c")]);
+
+            await s.settle(turnA, sessionId);
+            const turnB = s.turnIds()[2];
+            expect(await s.takeFor(turnB)()).toEqual([]);
+
+            await s.settle(turnB, sessionId);
+            expect(s.texts()).toEqual(["start", "a", "b", "c"]);
+            expect(s.brands()).toEqual(["ohne", "markeb", "vibemind", "markeb"]);
+            expect(s.sessions.listQueued(sessionId)).toEqual([]);
+        });
+
+        it("beim Befördern steuern nur die direkt folgenden Einträge derselben Marke den neuen Turn", async () => {
+            const s = brandedSessions();
+            const sessionId = await s.sessions.createSession();
+            const { turnId } = await s.sessions.sendMessage(sessionId, user("start"), { agent });
+            await s.sessions.sendOrQueueMessage(sessionId, user("a"), { agent, organisation: "markeb" });
+            await s.sessions.sendOrQueueMessage(sessionId, user("a2"), { agent, organisation: "markeb" });
+            await s.sessions.sendOrQueueMessage(sessionId, user("b"), { agent, organisation: "vibemind" });
+            await s.sessions.sendOrQueueMessage(sessionId, user("a3"), { agent, organisation: "markeb" });
+            await s.settle(turnId, sessionId);
+            const turnA = s.turnIds()[1];
+            expect(await s.takeFor(turnA)()).toEqual([{ message: user("a2") }]);
+            expect(s.sessions.listQueued(sessionId).map((q) => q.message)).toEqual([user("b"), user("a3")]);
+        });
     });
 
     it("deleteSession drops the pending queue", async () => {
