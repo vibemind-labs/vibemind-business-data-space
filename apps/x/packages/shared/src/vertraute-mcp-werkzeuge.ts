@@ -145,8 +145,8 @@ function zeigtAufDieselbeAdresse(serverUrl: string, soll: string): boolean {
  * Eintrag in `mcp.json` (`auftraege2`, `Rowboat-Auftraege`) mit der Adresse des vertrauten Dienstes.
  *
  * KEIN Vertrauensbeweis und bewusst weiter als {@link vertrautesMcpWerkzeug}: ein Treffer erlaubt nichts, er
- * lässt nur den Kern das Argument `marke` setzen oder entfernen. Nicht erfasst sind Namen, die erst per
- * hosts-Datei oder DNS auf diesen Rechner zeigen; die letzte Prüfung der Marke liegt beim Dienst selbst.
+ * lässt nur den Kern das Argument `marke` setzen oder entfernen. Als dieselbe Adresse gelten nur die
+ * Loopback-Adressen dieses Rechners; die letzte Prüfung der Marke liegt beim Dienst selbst.
  *
  * @param n.serverUrl URL des Eintrags, den die Ausführung für `serverName` auflöst; `null` für stdio-Server.
  */

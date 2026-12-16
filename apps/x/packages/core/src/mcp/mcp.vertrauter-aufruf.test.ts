@@ -152,7 +152,7 @@ describe("executeTool sets or removes marke for the trusted video handover", () 
     });
 
     it("vertrauter Name mit anderer Adresse (vom Menschen freigegeben): die Regel greift trotzdem", async () => {
-        state.file = { [SERVER]: { url: "http://192.168.1.65:8156/mcp" } };
+        state.file = { [SERVER]: { url: "http://192.0.2.10:8156/mcp" } };
         await executeTool(SERVER, TOOL, { pfad: "x", marke: "acme" });
         expect(state.calls).toEqual([{ name: TOOL, arguments: { pfad: "x" } }]);
     });

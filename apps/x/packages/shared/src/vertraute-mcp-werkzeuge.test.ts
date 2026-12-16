@@ -15,7 +15,7 @@ const URL_OK = 'http://127.0.0.1:8156/mcp'
 describe('zieltAufVertrautesWerkzeug', () => {
   it.each([
     ['vertrauter Name und Adresse', SERVER, URL_OK],
-    ['vertrauter Name, fremde Adresse', SERVER, 'http://192.168.1.65:8156/mcp'],
+    ['vertrauter Name, fremde Adresse', SERVER, 'http://192.0.2.10:8156/mcp'],
     ['vertrauter Name, stdio-Eintrag', SERVER, null],
     ['zweiter Name, 127.0.0.1', 'auftraege2', URL_OK],
     ['zweiter Name, localhost', 'auftraege2', 'http://localhost:8156/mcp'],
