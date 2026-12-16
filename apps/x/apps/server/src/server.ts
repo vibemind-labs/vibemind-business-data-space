@@ -1,9 +1,9 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): ?token= only for GET/HEAD, never for RPC POSTs (#330, fix round 2); auth kind for handlers (#330, Task 17).
+// Modified for VibeMind (Flissel/rowboat vibemind): ?token= only for GET/HEAD, never for RPC POSTs (#330, fix round 2); auth kind for handlers (#330, Task 17); header x-vibemind-organisation (active brand) for the owner key.
 import type { Server as HttpServer } from 'node:http';
 import os from 'node:os';
 import { createAdaptorServer } from '@hono/node-server';
 import { Hono } from 'hono';
-import type { TurnBusEvent } from '@x/shared/dist/turns.js';
+import { TurnOrganisation, type TurnBusEvent } from '@x/shared/dist/turns.js';
 import type { SessionBusEvent } from '@x/shared/dist/sessions.js';
 import { WorkspaceChangeEvent } from '@x/shared/dist/workspace.js';
 import { z } from 'zod';
@@ -115,6 +115,20 @@ export function scopedRouteAllowed(method: string, rawPath: string, channels: st
   return channels.includes(channel);
 }
 
+// VibeMind (active brand): the surrounding app names its active brand in this
+// header; the core sets a tool's `marke` from it, so it never comes from a body.
+const ORGANISATION_HEADER = 'x-vibemind-organisation';
+const INVALID_ORGANISATION = Symbol('invalid organisation');
+
+// Absent: null (no active brand). Present: the brand, or INVALID_ORGANISATION
+// when it is empty after trimming, breaks the short-name rule, or came more than
+// once (repeated headers arrive joined with ", ", which the rule refuses).
+function organisationHeader(raw: string | undefined): string | null | typeof INVALID_ORGANISATION {
+  if (raw === undefined) return null;
+  const parsed = TurnOrganisation.safeParse(raw.trim());
+  return parsed.success ? parsed.data : INVALID_ORGANISATION;
+}
+
 /** Is the process answering on this port another rowboat-server? */
 async function isRowboatServer(port: number): Promise<boolean> {
   try {
@@ -169,7 +183,18 @@ export async function createRowboatServer(opts: RowboatServerOptions): Promise<R
       // forwards from the embed bridge (x-rowboat-principal: restricted).
       // A header can never raise a caller's rights.
       const restricted = c.req.header('x-rowboat-principal') === 'restricted';
-      await runWithAuth(restricted ? 'scoped' : 'owner', () => next());
+      if (restricted) {
+        await runWithAuth('scoped', () => next());
+        return;
+      }
+      // VibeMind (active brand): only the full owner key may name the brand a
+      // run acts for; every other caller's header is never looked at.
+      const organisation = organisationHeader(c.req.header(ORGANISATION_HEADER));
+      if (organisation === INVALID_ORGANISATION) {
+        // The value is never echoed or logged.
+        return c.json({ error: { code: 'invalid_organisation', message: `invalid ${ORGANISATION_HEADER} header` } }, 400);
+      }
+      await runWithAuth('owner', () => next(), organisation ? { organisation } : undefined);
       return;
     }
     const scoped = token ? findScopedKey(token, await loadScopedKeys(opts.workDir)) : null;

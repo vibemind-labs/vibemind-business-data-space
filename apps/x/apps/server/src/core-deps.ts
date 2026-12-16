@@ -21,7 +21,7 @@ import {
   workspaceOpTouchesProtected,
   type HumanWorkspaceOp,
 } from '@x/core/dist/config/human-config-writes.js';
-import { currentAuthKind } from './auth-context.js';
+import { currentAuthKind, currentOrganisation } from './auth-context.js';
 import {
   RESTRICTED_GUARDED_CHANNELS,
   RESTRICTED_REFUSAL,
@@ -179,6 +179,17 @@ async function workspaceWrite<T>(op: HumanWorkspaceOp, perform: () => Promise<T>
   return perform();
 }
 
+// VibeMind (active brand): the brand a run acts for comes only from the header
+// the full owner key sent (server.ts, auth-context.ts). An `organisation` in the
+// request body is always dropped, even if a schema let it through.
+function withRequestOrganisation<C extends Record<string, unknown>>(config: C): C & { organisation?: string } {
+  const result: Record<string, unknown> = { ...config };
+  delete result.organisation;
+  const organisation = currentOrganisation();
+  if (organisation) result.organisation = organisation;
+  return result as C & { organisation?: string };
+}
+
 // Canonical implementations of the exposed channels against the @x/core DI
 // container — the same thin pass-throughs Electron main registers in
 // apps/main/src/ipc.ts, minus the Electron event argument. As channels
@@ -203,7 +214,7 @@ export function createCoreRpcHandlers(opts?: { sessionsIndexReady?: Promise<void
     },
     'sessions:get': async (args) => sessions().getSession(args.sessionId),
     'sessions:getTurn': async (args) => sessions().getTurn(args.turnId),
-    'sessions:sendMessage': async (args) => sessions().sendMessage(args.sessionId, args.input, args.config),
+    'sessions:sendMessage': async (args) => sessions().sendMessage(args.sessionId, args.input, withRequestOrganisation(args.config)),
     'sessions:respondToPermission': async (args) => {
       await sessions().respondToPermission(args.turnId, args.toolCallId, args.decision, args.metadata, answeredBy());
       return { success: true };
@@ -1108,7 +1119,7 @@ export function createCoreRpcHandlers(opts?: { sessionsIndexReady?: Promise<void
     // renderer reconciles via the sessions:events feed. Input-routing calls
     // settle with that advance's outcome (the renderer fire-and-forgets).
     'sessions:sendOrQueueMessage': async (args) => {
-      return container.resolve<ISessions>('sessions').sendOrQueueMessage(args.sessionId, args.input, args.config);
+      return container.resolve<ISessions>('sessions').sendOrQueueMessage(args.sessionId, args.input, withRequestOrganisation(args.config));
     },
     'sessions:editQueued': async (args) => {
       container.resolve<ISessions>('sessions').editQueued(args.sessionId, args.queueId, args.message);
