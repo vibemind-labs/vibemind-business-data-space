@@ -241,7 +241,10 @@ class FakeTurnRuntime implements ITurnRuntime {
         if ("error" in result) {
             stream.fail(result.error);
         } else if ("pending" in result) {
-            void result.pending.then((outcome) => stream.end(outcome));
+            void result.pending.then(
+                (outcome) => stream.end(outcome),
+                (error: unknown) => stream.fail(error),
+            );
         } else if ("untilAbort" in result) {
             const signal = options?.signal;
             if (!signal) {
@@ -1932,6 +1935,120 @@ describe("pending queue (sendOrQueueMessage, steering, promotion)", () => {
             const turnA = s.turnIds()[1];
             expect(await s.takeFor(turnA)()).toEqual([{ message: user("a2") }]);
             expect(s.sessions.listQueued(sessionId).map((q) => q.message)).toEqual([user("b"), user("a3")]);
+        });
+    });
+
+    // A turn whose advance rejects (infrastructure failure) never settles, so
+    // onSettled does not run. A waiting message must still be delivered, and
+    // never next to an advance that is still live.
+    describe("waiting message after an infrastructure failure", () => {
+        const agent = { agentId: "copilot" };
+
+        function failingSessions() {
+            const made = makeSessions();
+            const rejects = new Map<string, (error: unknown) => void>();
+            const settles = new Map<string, (outcome: TurnOutcome) => void>();
+            const signals: Array<AbortSignal | undefined> = [];
+            made.fake.script = ({ turnId: t, input, signal }) => {
+                signals.push(signal);
+                if (input?.type === "cancel") {
+                    made.fake.setLog(t, [
+                        ...turnLog(t, "ignored", "idle"),
+                        { type: "turn_cancelled", turnId: t, ts: TS, reason: input.reason, usage: {} },
+                    ]);
+                    return { outcome: { status: "cancelled", usage: {} } };
+                }
+                return {
+                    pending: new Promise<TurnOutcome>((resolve, reject) => {
+                        rejects.set(t, reject);
+                        settles.set(t, resolve);
+                    }),
+                };
+            };
+            return { ...made, rejects, settles, signals };
+        }
+
+        it("a waiting message of another brand runs afterwards as its own turn with its brand", async () => {
+            const s = failingSessions();
+            const sessionId = await s.sessions.createSession();
+            const { turnId } = await s.sessions.sendMessage(sessionId, user("eins"), { agent, organisation: "markeb" });
+            await s.sessions.sendOrQueueMessage(sessionId, user("zwei"), { agent, organisation: "vibemind" });
+
+            s.rejects.get(turnId)!(new Error("disk full"));
+            await flush();
+            await flush();
+            await flush();
+
+            expect(s.fake.createTurnInputs.map((c) => c.config.organisation)).toEqual(["markeb", "vibemind"]);
+            expect(s.fake.createTurnInputs[1]).toMatchObject({ input: user("zwei") });
+            expect(s.sessions.listQueued(sessionId)).toEqual([]);
+            // The failed turn was closed first, so the new one chains onto a settled turn.
+            expect(s.fake.advanceCalls.find((c) => c.input?.type === "cancel")).toMatchObject({ turnId });
+        });
+
+        it("with an empty queue a failed turn stays as it is (resumable)", async () => {
+            const s = failingSessions();
+            const sessionId = await s.sessions.createSession();
+            const { turnId } = await s.sessions.sendMessage(sessionId, user("eins"), { agent });
+            s.rejects.get(turnId)!(new Error("disk full"));
+            await flush();
+            await flush();
+            expect(s.fake.advanceCalls.filter((c) => c.input?.type === "cancel")).toHaveLength(0);
+            expect(s.fake.createTurnInputs).toHaveLength(1);
+        });
+
+        it("a turn that cannot be closed either keeps the message waiting, once", async () => {
+            const made = makeSessions();
+            let failFirst: (error: unknown) => void = () => undefined;
+            made.fake.script = ({ input }) =>
+                input?.type === "cancel"
+                    ? { error: new Error("disk full") }
+                    : {
+                          pending: new Promise<TurnOutcome>((_, reject) => {
+                              failFirst = reject;
+                          }),
+                      };
+            const sessionId = await made.sessions.createSession();
+            await made.sessions.sendMessage(sessionId, user("eins"), { agent, organisation: "markeb" });
+            await made.sessions.sendOrQueueMessage(sessionId, user("zwei"), { agent, organisation: "vibemind" });
+            failFirst(new Error("disk full"));
+            for (let i = 0; i < 6; i++) {
+                await flush();
+            }
+            const cancels = made.fake.advanceCalls.filter((c) => c.input?.type === "cancel");
+            expect(cancels).toHaveLength(1);
+            expect(made.fake.createTurnInputs).toHaveLength(1);
+            expect(made.sessions.listQueued(sessionId)).toHaveLength(1);
+        });
+
+        it("starts nothing while another advance of the failed turn is still live", async () => {
+            const s = failingSessions();
+            const sessionId = await s.sessions.createSession();
+            const { turnId } = await s.sessions.sendMessage(sessionId, user("eins"), { agent, organisation: "markeb" });
+            const firstReject = s.rejects.get(turnId)!;
+            // A second, live advance of the same turn (e.g. a resume).
+            await s.sessions.resumeTurn(sessionId);
+            const secondSettle = s.settles.get(turnId)!;
+            await s.sessions.sendOrQueueMessage(sessionId, user("zwei"), { agent, organisation: "vibemind" });
+
+            firstReject(new Error("disk full"));
+            await flush();
+            await flush();
+            await flush();
+            // The live advance is neither aborted nor cancelled, and no turn starts beside it.
+            expect(s.signals).toHaveLength(2);
+            expect(s.signals[1]?.aborted).toBe(false);
+            expect(s.fake.advanceCalls.filter((c) => c.input?.type === "cancel")).toHaveLength(0);
+            expect(s.fake.createTurnInputs).toHaveLength(1);
+            expect(s.sessions.listQueued(sessionId)).toHaveLength(1);
+
+            // The live advance settles normally: the waiting message is promoted as before.
+            s.fake.setLog(turnId, turnLog(turnId, sessionId, "completed"));
+            secondSettle(completedOutcome());
+            await flush();
+            await flush();
+            await flush();
+            expect(s.fake.createTurnInputs.map((c) => c.config.organisation)).toEqual(["markeb", "vibemind"]);
         });
     });
 

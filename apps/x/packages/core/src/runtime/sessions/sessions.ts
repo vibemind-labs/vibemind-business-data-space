@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E), SendMessageConfig.organisation pass-through; a queued message steers only a live turn of the same brand.
+// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E), SendMessageConfig.organisation pass-through; a queued message steers only a live turn of the same brand; a waiting message is also promoted after a rejected advance.
 import type { z } from "zod";
 import type { UserMessage } from "@x/shared/dist/message.js";
 import type { SessionOrigin } from "@x/shared/dist/origins.js";
@@ -798,19 +798,33 @@ export class SessionsImpl implements ISessions {
             }
         })();
 
+        // An advance that rejects (infrastructure failure) never reaches
+        // onSettled. Waiting messages are then promoted once this advance is
+        // no longer tracked; promoteQueued re-checks under the session lock
+        // and leaves the queue alone while any advance of the turn is live.
+        let rejected = false;
         void execution.outcome
-            .then((outcome) => this.onSettled(sessionId, turnId, outcome))
+            .then(
+                (outcome) => this.onSettled(sessionId, turnId, outcome),
+                () => {
+                    rejected = true;
+                },
+            )
             .catch(() => undefined)
             .finally(() => {
                 // Remove only this advance's entry; a sibling advance for the
                 // same turn may still be live and must stay stoppable.
                 const set = this.active.get(turnId);
-                if (!set) {
-                    return;
+                if (set) {
+                    set.delete(advance);
+                    if (set.size === 0) {
+                        this.active.delete(turnId);
+                    }
                 }
-                set.delete(advance);
-                if (set.size === 0) {
-                    this.active.delete(turnId);
+                // A rejected cancel is the closing step itself; promoting
+                // again after it would retry the close without end.
+                if (rejected && sessionId !== null && input?.type !== "cancel") {
+                    void this.promoteQueued(sessionId, { closeStranded: true });
                 }
             });
 
@@ -850,7 +864,14 @@ export class SessionsImpl implements ISessions {
     // following the head with the same brand steer the just-started turn at
     // its first model-call boundary, which is the earliest the model can see
     // them; the rest wait for their own turn (drainQueuedForSteer).
-    private async promoteQueued(sessionId: string): Promise<void> {
+    // closeStranded is set only by the promotion after a rejected advance:
+    // that path alone may close an idle turn left without a live advance.
+    // The regular path after a settled outcome never does, so a close that
+    // settles cannot start another close.
+    private async promoteQueued(
+        sessionId: string,
+        opts: { closeStranded?: boolean } = {},
+    ): Promise<void> {
         try {
             await this.sessionRepo.withLock(sessionId, async () => {
                 const queue = this.pending.get(sessionId) ?? [];
@@ -859,7 +880,20 @@ export class SessionsImpl implements ISessions {
                 }
                 const events = await this.sessionRepo.read(sessionId);
                 const state = reduceSession(events);
-                const latestTurnState = await this.latestTurnState(state);
+                let latestTurnState = await this.latestTurnState(state);
+                // Same rule as sendOrQueueMessage: an "idle" turn with no live
+                // advance in this process will never settle (its advance
+                // rejected), so close it before delivering the waiting message.
+                if (
+                    opts.closeStranded === true &&
+                    latestTurnState &&
+                    deriveTurnStatus(latestTurnState) === "idle" &&
+                    state.latestTurnId &&
+                    !this.active.has(state.latestTurnId)
+                ) {
+                    await this.abortOrCancel(state.latestTurnId, RECLAIMED_TURN_REASON);
+                    latestTurnState = await this.latestTurnState(state);
+                }
                 if (latestTurnState) {
                     const status = deriveTurnStatus(latestTurnState);
                     if (
