@@ -1073,6 +1073,8 @@ export function createCoreRpcHandlers(opts?: { sessionsIndexReady?: Promise<void
 
 
     'mcp:executeTool': async (args) => {
+      // VibeMind: no run, so no brand — never pass `organisation` from the
+      // request; executeTool then removes `marke` for the trusted handover.
       return { result: await mcpCore.executeTool(args.serverName, args.toolName, args.input) };
     },
     'runs:create': async (args) => {

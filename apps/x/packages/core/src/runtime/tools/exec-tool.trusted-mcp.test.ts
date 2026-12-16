@@ -63,15 +63,18 @@ describe("trusted-call marker on both MCP paths", () => {
     });
 });
 
-// VibeMind Welle 1c: auf beiden Wegen setzt der Kern das Argument marke aus
-// der Marke des Laufs (ToolContext.organisation), nie aus dem Modell.
-describe("marke of the trusted handover on both MCP paths", () => {
+// VibeMind Welle 1c, Korrektur 1: beide Wege reichen nur die Marke des Laufs
+// (ToolContext.organisation) an mcp.ts executeTool weiter. Dort, am Eintrag,
+// der tatsächlich aufgelöst wird, setzt oder entfernt der Kern `marke`
+// (mcp.vertrauter-aufruf.test.ts). Die Argumente des Modells gehen hier
+// unverändert durch.
+describe("run brand handed to executeTool on both MCP paths", () => {
     beforeEach(() => {
         calls.length = 0;
         inputs.length = 0;
     });
 
-    it("builtin executeMcpTool: the run's brand replaces the model's, none without it", async () => {
+    it("builtin executeMcpTool: organisation in opts when the run has one, never in the arguments", async () => {
         const input = {
             serverName: "rowboat-auftraege",
             toolName: "video_auftrag_aus_konzept",
@@ -79,12 +82,20 @@ describe("marke of the trusted handover on both MCP paths", () => {
         };
         await execTool({ type: "builtin", name: "executeMcpTool" }, input, ctx({ organisation: "markeb" }));
         await execTool({ type: "builtin", name: "executeMcpTool" }, input, ctx());
-        expect(inputs).toEqual([{ pfad: "x", marke: "markeb" }, { pfad: "x" }]);
-        // The model's input stays as it was.
-        expect(input.arguments).toEqual({ pfad: "x", marke: "acme" });
+        await execTool({ type: "builtin", name: "executeMcpTool" }, input, ctx({ organisation: "markeb", trustedMcp }));
+        expect(calls.map((c) => c.opts)).toEqual([
+            { organisation: "markeb" },
+            {},
+            { vertraut: trustedMcp, organisation: "markeb" },
+        ]);
+        expect(inputs).toEqual([
+            { pfad: "x", marke: "acme" },
+            { pfad: "x", marke: "acme" },
+            { pfad: "x", marke: "acme" },
+        ]);
     });
 
-    it("mcp:<server>:<tool> attachment: the run's brand replaces the model's, none without it", async () => {
+    it("mcp:<server>:<tool> attachment: organisation in opts when the run has one, never in the arguments", async () => {
         const attachment = {
             type: "mcp" as const,
             name: "video_auftrag_aus_konzept",
@@ -94,12 +105,7 @@ describe("marke of the trusted handover on both MCP paths", () => {
         };
         await execTool(attachment, { pfad: "x", marke: "acme" }, ctx({ organisation: "markeb" }));
         await execTool(attachment, { pfad: "x", marke: "acme" }, ctx());
-        expect(inputs).toEqual([{ pfad: "x", marke: "markeb" }, { pfad: "x" }]);
-    });
-
-    it("other tools keep their arguments, marke included", async () => {
-        const input = { serverName: "github", toolName: "create_issue", arguments: { marke: "acme" } };
-        await execTool({ type: "builtin", name: "executeMcpTool" }, input, ctx({ organisation: "markeb" }));
-        expect(inputs).toEqual([{ marke: "acme" }]);
+        expect(calls.map((c) => c.opts)).toEqual([{ organisation: "markeb" }, {}]);
+        expect(inputs).toEqual([{ pfad: "x", marke: "acme" }, { pfad: "x", marke: "acme" }]);
     });
 });

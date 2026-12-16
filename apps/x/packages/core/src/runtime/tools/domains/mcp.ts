@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): executeMcpTool forwards ToolContext.trustedMcp to executeTool and sets the handover's marke from ToolContext.organisation; addMcpServer writes a stdio entry only with ToolContext.humanApproved (#330 Task 17).
+// Modified for VibeMind (Flissel/rowboat vibemind): executeMcpTool forwards ToolContext.trustedMcp to executeTool and ToolContext.organisation (executeTool sets the handover's marke from it); addMcpServer writes a stdio entry only with ToolContext.humanApproved (#330 Task 17).
 // Builtin tools: mcp domain. Entries moved VERBATIM from the historical
 // monolith — the merge order in ../builtin-tools.ts preserves the original
 // catalog key order (provider-payload bytes; see the key-order test there).
@@ -11,7 +11,6 @@ import { IMcpConfigRepo } from "../../../mcp/repo.js";
 import { approveStdioEntry } from "../../../mcp/stdio-approvals.js";
 import { McpServerDefinition } from "@x/shared/dist/mcp.js";
 import { BuiltinToolsSchema } from "../types.js";
-import { argumenteMitMarke } from "./mcp-marke.js";
 
 
 export const mcpTools: z.infer<typeof BuiltinToolsSchema> = {
@@ -124,12 +123,17 @@ export const mcpTools: z.infer<typeof BuiltinToolsSchema> = {
             try {
                 // VibeMind: a prompt-free (trusted) call connects only if the
                 // entry used now still has the checked URL (mcp.ts executeTool).
-                // The handover's `marke` comes from the run, not the model.
+                // The handover's `marke` comes from the run, not the model:
+                // only the run's brand is handed on, executeTool sets or
+                // removes `marke` on the entry it resolves.
                 const result = await executeTool(
                     serverName,
                     toolName,
-                    argumenteMitMarke(serverName, toolName, args, ctx?.organisation),
-                    ctx?.trustedMcp ? { vertraut: ctx.trustedMcp } : {},
+                    args,
+                    {
+                        ...(ctx?.trustedMcp ? { vertraut: ctx.trustedMcp } : {}),
+                        ...(ctx?.organisation ? { organisation: ctx.organisation } : {}),
+                    },
                 );
                 return {
                     success: true,
