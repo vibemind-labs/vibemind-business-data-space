@@ -4161,4 +4161,104 @@ describe("built-in browser in turns without a human (VibeMind)", () => {
         });
         expect(executed).toEqual([]);
     });
+
+    it("an older log whose browser call already carries an allow record: never executed without a human", async () => {
+        const SEED_ID = "2026-07-02T10-00-00Z-0000001-000";
+        const browser = builtin("browser-control");
+        const executed: string[] = [];
+        const repo = new InMemoryTurnRepo();
+        repo.seed([
+            {
+                type: "turn_created",
+                schemaVersion: 1,
+                turnId: SEED_ID,
+                ts: TS,
+                sessionId: null,
+                agent: {
+                    requested: { agentId: "background-task-agent" },
+                    resolved: { ...defaultAgent, agentId: "background-task-agent", tools: [browser, echoDescriptor] },
+                },
+                context: [],
+                input: user("hello"),
+                config: { autoPermission: true, humanAvailable: false, maxModelCalls: 20 },
+            },
+            {
+                type: "model_call_requested",
+                turnId: SEED_ID,
+                ts: TS,
+                modelCallIndex: 0,
+                request: { messages: ["input"], parameters: {} },
+            },
+            {
+                type: "model_call_completed",
+                turnId: SEED_ID,
+                ts: TS,
+                modelCallIndex: 0,
+                message: assistantCalls(toolCallPart("B", "browser-control", { action: "navigate" })),
+                finishReason: "stop",
+                usage: {},
+            },
+            {
+                type: "tool_permission_required",
+                turnId: SEED_ID,
+                ts: TS,
+                toolCallId: "B",
+                toolName: "browser-control",
+                request: {},
+            },
+            {
+                type: "tool_permission_resolved",
+                turnId: SEED_ID,
+                ts: TS,
+                toolCallId: "B",
+                decision: "allow",
+                source: "classifier",
+            },
+        ]);
+        const { runtime } = makeRuntime({
+            repo,
+            tools: [
+                syncTool(browser, async () => {
+                    executed.push("browser-control");
+                    return { output: "navigated", isError: false };
+                }),
+                defaultTools[0],
+            ],
+            models: [respond(completedResp(assistantText("done")))],
+        });
+        const { outcome } = await advanceAndSettle(runtime, SEED_ID);
+        expect(outcome?.status).toBe("completed");
+        const log = await persisted(repo, SEED_ID);
+        expect(
+            log.find((e) => e.type === "tool_result" && e.toolCallId === "B"),
+        ).toMatchObject({
+            source: "runtime",
+            result: {
+                output: "The built-in browser is only available when a human is present.",
+                isError: true,
+            },
+        });
+        expect(log.some((e) => e.type === "tool_invocation_requested" && e.toolCallId === "B")).toBe(false);
+        expect(executed).toEqual([]);
+    });
+
+    it("hands the turn's humanAvailable to every executing tool", async () => {
+        const contexts: ToolExecutionContext[] = [];
+        const recordingEcho = syncTool(echoDescriptor, async (_input, ctx) => {
+            contexts.push(ctx);
+            return { output: "ok", isError: false };
+        });
+        for (const humanAvailable of [false, true]) {
+            const { runtime } = makeRuntime({
+                tools: [recordingEcho, ...defaultTools.slice(1)],
+                models: [
+                    respond(completedResp(assistantCalls(toolCallPart("E1", "echo"), toolCallPart("E2", "echo")))),
+                    respond(completedResp(assistantText("done"))),
+                ],
+            });
+            const turnId = await newTurn(runtime, { config: { humanAvailable, autoPermission: true } });
+            await advanceAndSettle(runtime, turnId);
+        }
+        expect(contexts.map((c) => c.humanAvailable)).toEqual([false, false, true, true]);
+    });
 });

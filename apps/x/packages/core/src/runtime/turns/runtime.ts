@@ -799,6 +799,28 @@ class TurnAdvance {
         return true;
     }
 
+    // The built-in browser never runs in a turn without a human: true when
+    // the call was refused (its error result is appended), false otherwise.
+    private async refuseBrowserWithoutHuman(
+        tc: ToolCallState,
+        tool: RuntimeTool,
+    ): Promise<boolean> {
+        if (
+            this.definition.config.humanAvailable ||
+            offeredWithoutHuman(tool.descriptor)
+        ) {
+            return false;
+        }
+        // No invocation event: mirrors the unknown-tool branch.
+        await this.append(
+            runtimeResultEvent(this.turnId, this.now(), tc, {
+                output: BROWSER_NEEDS_HUMAN_MESSAGE,
+                isError: true,
+            }),
+        );
+        return true;
+    }
+
     // §9/§10: for freshly extracted tool calls — unknown tools and
     // human-dependent tools settle immediately; everything else is checked.
     // A checker throw fails closed (recorded, never auto-executed).
@@ -824,19 +846,10 @@ class TurnAdvance {
                 );
                 continue;
             }
-            if (
-                !this.definition.config.humanAvailable &&
-                !offeredWithoutHuman(tool.descriptor)
-            ) {
-                // Second line of defence: a stored snapshot (or one written
-                // before the createTurn filter) may still hold the built-in
-                // browser. Never execute it without a human.
-                await this.append(
-                    runtimeResultEvent(this.turnId, this.now(), tc, {
-                        output: BROWSER_NEEDS_HUMAN_MESSAGE,
-                        isError: true,
-                    }),
-                );
+            // Second line of defence: a stored snapshot (or one written
+            // before the createTurn filter) may still hold the built-in
+            // browser. Never execute it without a human.
+            if (await this.refuseBrowserWithoutHuman(tc, tool)) {
                 continue;
             }
             if (
@@ -1118,6 +1131,11 @@ class TurnAdvance {
                 );
                 continue;
             }
+            // Same lock for a call that already carries an allow record
+            // (an older log): checked before the invocation is recorded.
+            if (await this.refuseBrowserWithoutHuman(tc, tool)) {
+                continue;
+            }
             await this.append(
                 invocationEvent(
                     this.turnId,
@@ -1207,6 +1225,9 @@ class TurnAdvance {
                     : {}),
                 ...(trustedMcp ? { trustedMcp } : {}),
                 ...(humanApproved ? { humanApproved: true } : {}),
+                // VibeMind: tools that start further runs (todo-add) keep
+                // a turn without a human from starting an attended one.
+                humanAvailable: this.definition.config.humanAvailable,
                 reportProgress: async (progress) => {
                     await this.append({
                         type: "tool_progress",

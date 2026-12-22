@@ -183,6 +183,18 @@ describe("RealToolRegistry", () => {
         expect(calls[1].ctx).not.toHaveProperty("autorunContentForbidden");
     });
 
+    // Modified for VibeMind (Flissel/rowboat vibemind): attendance reaches the builtin (todo-add).
+    it("passes humanAvailable into the ToolContext as given (false and true), omits it when unknown", async () => {
+        const { registry, calls } = makeRegistry(async () => ({ ok: 1 }));
+        const tool = (await registry.resolve(descriptor())) as SyncRuntimeTool;
+        await tool.execute({}, makeCtx({ humanAvailable: false }));
+        await tool.execute({}, makeCtx({ humanAvailable: true }));
+        await tool.execute({}, makeCtx());
+        expect(calls[0].ctx.humanAvailable).toBe(false);
+        expect(calls[1].ctx.humanAvailable).toBe(true);
+        expect(calls[2].ctx).not.toHaveProperty("humanAvailable");
+    });
+
     it("passes headlessSandbox into the ToolContext only when set", async () => {
         const { registry, calls } = makeRegistry(async () => ({ ok: 1 }));
         const tool = (await registry.resolve(descriptor())) as SyncRuntimeTool;

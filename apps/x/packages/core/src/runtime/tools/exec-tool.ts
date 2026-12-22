@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): ToolContext.channel / autorunContentForbidden / headlessSandbox, channel quarantine (Teil E); ToolContext.trustedMcp; protected paths need ToolContext.humanApproved (#330).
+// Modified for VibeMind (Flissel/rowboat vibemind): ToolContext.channel / autorunContentForbidden / headlessSandbox, channel quarantine (Teil E); ToolContext.trustedMcp; protected paths need ToolContext.humanApproved (#330); ToolContext.humanAvailable (built-in browser lock).
 import { ToolAttachment } from "@x/shared/dist/agent.js";
 import type { VertrauterMcpAufruf } from "@x/shared/dist/vertraute-mcp-werkzeuge.js";
 import { RunEvent } from "@x/shared/dist/runs.js";
@@ -56,6 +56,11 @@ export interface ToolContext {
     // Writes to protected paths (protected-paths.ts) are refused otherwise;
     // the legacy engine never sets it.
     humanApproved?: boolean;
+    // Modified for VibeMind (Flissel/rowboat vibemind): the turn's
+    // config.humanAvailable, set by the turns runtime for every tool call.
+    // Unset (legacy runs) means unknown; only an explicit false counts as
+    // "no human present" — todo-add then starts delegated runs unattended.
+    humanAvailable?: boolean;
 }
 
 async function execMcpTool(agentTool: z.infer<typeof ToolAttachment> & { type: "mcp" }, input: Record<string, unknown>, ctx?: ToolContext): Promise<unknown> {

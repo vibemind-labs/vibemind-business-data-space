@@ -1,3 +1,4 @@
+// Modified for VibeMind (Flissel/rowboat vibemind): runTodoItem forwards an explicit humanAvailable into the item's turn (built-in browser lock).
 import { getDefaultModelAndProvider } from '../models/defaults.js';
 import { notifyIfEnabled } from '../application/notification/notifier.js';
 import { PrefixLogger } from '@x/shared/dist/prefix-logger.js';
@@ -332,6 +333,7 @@ async function driveTurn(
     subUseCase: string,
     modelOverride?: { provider: string; model: string; effort?: 'low' | 'medium' | 'high' },
     autoPermission = true,
+    humanAvailable?: boolean,
 ): Promise<TodoRunResult> {
     const { sessions, turnEventBus } = await resolveDeps();
     const watcher = watchSettles(turnEventBus);
@@ -355,6 +357,9 @@ async function driveTurn(
                     subUseCase,
                     ...(selection.effort ? { reasoningEffort: selection.effort } : {}),
                     autoPermission,
+                    // VibeMind: only when the caller says so (a run without a
+                    // human starting this one); otherwise the sessions default.
+                    ...(humanAvailable === undefined ? {} : { humanAvailable }),
                 },
             );
         } catch (err) {
@@ -425,6 +430,10 @@ export async function runTodoItem(
         // visible in the Code section, status-tracked. code_agent_run then
         // resolves the pin server-side like any Code-section session.
         code?: { projectId: string; agent?: 'claude' | 'codex'; isolation?: 'in-repo' | 'worktree' };
+        // VibeMind: false when a run without a human starts this item
+        // (todo-add): the item's turn is then unattended as well. Omitted
+        // by the app's own handlers, which a human triggers.
+        humanAvailable?: boolean;
     },
 ): Promise<TodoRunResult> {
     const norm = normalizeKey(key);
@@ -480,7 +489,7 @@ export async function runTodoItem(
             }
         }
         const firstMessage = buildFirstMessage(item.text, context, parent?.text, item.children, codeCwd ? { cwd: codeCwd } : undefined);
-        return await driveTurn(item.key, item.text, item.receipts.length, sessionId, firstMessage, 'manual', opts?.model, opts?.autoPermission ?? true);
+        return await driveTurn(item.key, item.text, item.receipts.length, sessionId, firstMessage, 'manual', opts?.model, opts?.autoPermission ?? true, opts?.humanAvailable);
     } finally {
         runningItems.delete(norm);
     }

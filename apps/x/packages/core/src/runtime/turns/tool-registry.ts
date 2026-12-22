@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): ToolExecutionContext.channel (Teil E), .trustedMcp, .humanApproved (#330).
+// Modified for VibeMind (Flissel/rowboat vibemind): ToolExecutionContext.channel (Teil E), .trustedMcp, .humanApproved (#330), .humanAvailable.
 import type { z } from "zod";
 import type { VertrauterMcpAufruf } from "@x/shared/dist/vertraute-mcp-werkzeuge.js";
 import type {
@@ -33,6 +33,8 @@ export interface ToolExecutionContext {
     // VibeMind (ticket #330): set only when a human allowed this call in the
     // permission prompt; execTool writes protected paths only then.
     humanApproved?: boolean;
+    // VibeMind: the turn's config.humanAvailable, set for every tool call.
+    humanAvailable?: boolean;
 }
 
 export interface SyncRuntimeTool {
