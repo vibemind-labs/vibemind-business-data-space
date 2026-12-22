@@ -3,7 +3,8 @@
 // no classifier) — Teil E. Trusted MCP calls (checker trustedMcp) are logged
 // on the invocation and bound to the executed entry. Human-only requests
 // (protected paths, ticket #330) skip the classifier; only a human's allow
-// marks the execution humanApproved.
+// marks the execution humanApproved. Turns without a human are never offered
+// (and never execute) the built-in browser (human-present-tools).
 import { z } from "zod";
 import type { TurnAnalytics } from "@x/shared/dist/analytics.js";
 import {
@@ -68,6 +69,10 @@ import type { ITurnRepo } from "./repo.js";
 import { HotStream } from "./stream.js";
 import type { IToolRegistry, RuntimeTool, SyncRuntimeTool } from "./tool-registry.js";
 import { CHANNEL_RUN_INSTRUCTIONS, ChannelRunGuard, type IChannelRunGuard } from "./channel-run-guard.js";
+import { offeredWithoutHuman } from "./human-present-tools.js";
+
+const BROWSER_NEEDS_HUMAN_MESSAGE =
+    "The built-in browser is only available when a human is present.";
 
 type TEvent = z.infer<typeof TurnEvent>;
 
@@ -153,6 +158,14 @@ export class TurnRuntime implements ITurnRuntime {
                 tools: resolved.tools.filter((tool) =>
                     this.channelRunGuard.offers(tool, channel),
                 ),
+            };
+        }
+        if (!input.config.humanAvailable) {
+            // No human present: the built-in browser is never offered. Same
+            // place as the channel filter (before persistence); both apply.
+            resolved = {
+                ...resolved,
+                tools: resolved.tools.filter(offeredWithoutHuman),
             };
         }
         const turnId = await this.idGenerator.next();
@@ -812,6 +825,21 @@ class TurnAdvance {
                 continue;
             }
             if (
+                !this.definition.config.humanAvailable &&
+                !offeredWithoutHuman(tool.descriptor)
+            ) {
+                // Second line of defence: a stored snapshot (or one written
+                // before the createTurn filter) may still hold the built-in
+                // browser. Never execute it without a human.
+                await this.append(
+                    runtimeResultEvent(this.turnId, this.now(), tc, {
+                        output: BROWSER_NEEDS_HUMAN_MESSAGE,
+                        isError: true,
+                    }),
+                );
+                continue;
+            }
+            if (
                 tool.descriptor.requiresHuman &&
                 !this.definition.config.humanAvailable
             ) {
@@ -1254,6 +1282,12 @@ class TurnAdvance {
             }
             if (channel && !this.channelRunGuard.offers(descriptor, channel)) {
                 continue; // skill tools a channel run may not use
+            }
+            if (
+                !this.definition.config.humanAvailable &&
+                !offeredWithoutHuman(descriptor)
+            ) {
+                continue; // the built-in browser needs a human present
             }
             try {
                 const tool = await this.resolveTool(descriptor);

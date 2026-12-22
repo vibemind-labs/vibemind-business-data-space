@@ -4016,19 +4016,149 @@ describe("built-in browser in turns without a human (VibeMind)", () => {
         return (created.agent.resolved as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
     }
 
+    // Still true on purpose: the agent definition keeps attaching the browser.
+    // The rule sits on the turn (humanAvailable), not in per-agent lists.
     it("the background-task agent attaches both browser tools", () => {
         expect(backgroundToolNames()).toEqual(expect.arrayContaining(BROWSER_TOOLS));
     });
 
-    it("current behaviour: a turn without a human keeps both browser tools in its persisted tool set", async () => {
-        const { runtime, repo } = makeRuntime({ agent: backgroundAgent() });
+    it("a turn without a human does not keep the browser tools in its persisted tool set; all others stay", async () => {
+        const { runtime, repo, models } = makeRuntime({
+            agent: backgroundAgent(),
+            // Every builtin resolves to an inert live tool, so the turn can advance.
+            toolRegistry: {
+                resolve: async (descriptor) =>
+                    syncTool(descriptor, async () => ({ output: "ok", isError: false })),
+            },
+            models: [respond(completedResp(assistantText("done")))],
+        });
         const turnId = await newTurn(runtime, {
             agent: { agentId: "background-task-agent" },
             sessionId: null,
             config: { humanAvailable: false, autoPermission: true },
         });
         const offered = await offeredTools(repo, turnId);
-        expect(offered).toEqual(expect.arrayContaining(BROWSER_TOOLS));
-        expect(offered).toEqual(backgroundToolNames());
+        expect(offered).toEqual(backgroundToolNames().filter((name) => !BROWSER_TOOLS.includes(name)));
+        // The provider payload is rebuilt from the snapshot.
+        await advanceAndSettle(runtime, turnId);
+        expect(models.requests[0].tools.map((t) => t.name)).toEqual(offered);
+    });
+
+    it("the same agent with a human keeps both browser tools", async () => {
+        const { runtime, repo } = makeRuntime({ agent: backgroundAgent() });
+        const turnId = await newTurn(runtime, {
+            agent: { agentId: "background-task-agent" },
+            config: { humanAvailable: true },
+        });
+        expect(await offeredTools(repo, turnId)).toEqual(backgroundToolNames());
+    });
+
+    it("a channel turn without a human still does not offer them (both filters apply)", async () => {
+        const { runtime, repo } = makeRuntime({ agent: backgroundAgent() });
+        const turnId = await newTurn(runtime, {
+            agent: { agentId: "background-task-agent" },
+            config: { humanAvailable: false, autoPermission: true, channel: { readOnlyMcpTools: [] } },
+        });
+        const offered = await offeredTools(repo, turnId);
+        for (const name of BROWSER_TOOLS) {
+            expect(offered).not.toContain(name);
+        }
+        // The channel filter still applies on top: no MCP config, but loadSkill stays.
+        expect(backgroundToolNames()).toContain("addMcpServer");
+        expect(offered).not.toContain("addMcpServer");
+        expect(offered).toContain("loadSkill");
+        expect(offered.length).toBeLessThan(backgroundToolNames().length - BROWSER_TOOLS.length);
+    });
+
+    describe("skill additions mid-turn", () => {
+        const fileRead = builtin("file-readText");
+        const browser = builtin("browser-control");
+
+        function skillRuntime() {
+            const loader = syncTool(echoDescriptor, async () => ({
+                output: { success: true },
+                isError: false,
+                metadata: { toolAdditions: { source: "web-skill", tools: [browser, fileRead] } },
+            }));
+            const ok = (descriptor: z.infer<typeof ToolDescriptor>) =>
+                syncTool(descriptor, async () => ({ output: "ok", isError: false }));
+            return makeRuntime({
+                agent: { ...defaultAgent, tools: [echoDescriptor] },
+                tools: [loader, ok(browser), ok(fileRead)],
+                models: [
+                    respond(completedResp(assistantCalls(toolCallPart("tc1", "echo")))),
+                    respond(completedResp(assistantText("done"))),
+                ],
+            });
+        }
+
+        async function extendedNames(humanAvailable: boolean): Promise<string[]> {
+            const { runtime, repo } = skillRuntime();
+            const turnId = await newTurn(runtime, { config: { humanAvailable } });
+            const { outcome } = await advanceAndSettle(runtime, turnId);
+            expect(outcome?.status).toBe("completed");
+            const log = await persisted(repo, turnId);
+            return log
+                .filter((e): e is Extract<TEvent, { type: "tools_extended" }> => e.type === "tools_extended")
+                .flatMap((e) => e.tools.map((t) => t.name));
+        }
+
+        it("without a human browser-control is not added, other skill tools are", async () => {
+            expect(await extendedNames(false)).toEqual(["file-readText"]);
+        });
+
+        it("with a human browser-control is added", async () => {
+            expect(await extendedNames(true)).toEqual(["browser-control", "file-readText"]);
+        });
+    });
+
+    it("a stored tool set that still holds the browser: the call is refused without executing", async () => {
+        const SEED_ID = "2026-07-02T10-00-00Z-0000001-000";
+        const browser = builtin("browser-control");
+        const executed: string[] = [];
+        const repo = new InMemoryTurnRepo();
+        repo.seed([
+            {
+                type: "turn_created",
+                schemaVersion: 1,
+                turnId: SEED_ID,
+                ts: TS,
+                sessionId: null,
+                agent: {
+                    requested: { agentId: "background-task-agent" },
+                    resolved: { ...defaultAgent, agentId: "background-task-agent", tools: [browser, echoDescriptor] },
+                },
+                context: [],
+                input: user("hello"),
+                config: { autoPermission: true, humanAvailable: false, maxModelCalls: 20 },
+            },
+        ]);
+        const { runtime } = makeRuntime({
+            repo,
+            tools: [
+                syncTool(browser, async () => {
+                    executed.push("browser-control");
+                    return { output: "navigated", isError: false };
+                }),
+                defaultTools[0],
+            ],
+            models: [
+                respond(completedResp(assistantCalls(toolCallPart("B", "browser-control", { action: "navigate" })))),
+                respond(completedResp(assistantText("done"))),
+            ],
+        });
+        const { outcome } = await advanceAndSettle(runtime, SEED_ID);
+        expect(outcome?.status).toBe("completed");
+        const log = await persisted(repo, SEED_ID);
+        expect(
+            log.find((e) => e.type === "tool_result" && e.toolCallId === "B"),
+        ).toMatchObject({
+            source: "runtime",
+            result: {
+                output: "The built-in browser is only available when a human is present.",
+                isError: true,
+            },
+        });
+        expect(executed).toEqual([]);
     });
 });
