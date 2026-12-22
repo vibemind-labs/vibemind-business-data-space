@@ -1,4 +1,5 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): channel-run tests (Teil E).
+// Modified for VibeMind (Flissel/rowboat vibemind): channel-run tests (Teil E);
+// the built-in browser in turns without a human.
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import {
@@ -39,6 +40,7 @@ import type { IChannelRunGuard } from "./channel-run-guard.js";
 import { RealPermissionChecker } from "./bridges/real-permission-checker.js";
 import { quarantineMode } from "../tools/channel-quarantine.js";
 import { getCurrentUseCase } from "../../analytics/use_case.js";
+import { buildBackgroundTaskAgent } from "../../background-tasks/agent.js";
 import type {
     IToolRegistry,
     RuntimeTool,
@@ -3975,5 +3977,58 @@ describe("channel runs (VibeMind Teil E)", () => {
         const log = await persisted(repo, turnId);
         expect(resultFor(log, "G")).toMatchObject({ source: "runtime", result: { isError: true } });
         expect(executed).toEqual([]);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// VibeMind: the built-in browser in turns without a human
+// ---------------------------------------------------------------------------
+
+describe("built-in browser in turns without a human (VibeMind)", () => {
+    const BROWSER_TOOLS = ["browser-control", "load-browser-skill"];
+
+    const builtin = (name: string): z.infer<typeof ToolDescriptor> => ({
+        toolId: `builtin:${name}`,
+        name,
+        description: name,
+        inputSchema: {},
+        execution: "sync",
+        requiresHuman: false,
+    });
+
+    // The background-task agent's builtin attachments as the descriptors the
+    // real resolver produces for them (toolId "builtin:<name>").
+    function backgroundToolNames(): string[] {
+        return Object.keys(buildBackgroundTaskAgent().tools ?? {});
+    }
+
+    function backgroundAgent(): z.infer<typeof ResolvedAgent> {
+        return {
+            agentId: "background-task-agent",
+            systemPrompt: "SYS",
+            model: { provider: "fake", model: "m" },
+            tools: backgroundToolNames().map(builtin),
+        };
+    }
+
+    async function offeredTools(repo: InMemoryTurnRepo, turnId: string): Promise<string[]> {
+        const created = (await persisted(repo, turnId))[0] as Extract<TEvent, { type: "turn_created" }>;
+        return (created.agent.resolved as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
+    }
+
+    it("the background-task agent attaches both browser tools", () => {
+        expect(backgroundToolNames()).toEqual(expect.arrayContaining(BROWSER_TOOLS));
+    });
+
+    it("current behaviour: a turn without a human keeps both browser tools in its persisted tool set", async () => {
+        const { runtime, repo } = makeRuntime({ agent: backgroundAgent() });
+        const turnId = await newTurn(runtime, {
+            agent: { agentId: "background-task-agent" },
+            sessionId: null,
+            config: { humanAvailable: false, autoPermission: true },
+        });
+        const offered = await offeredTools(repo, turnId);
+        expect(offered).toEqual(expect.arrayContaining(BROWSER_TOOLS));
+        expect(offered).toEqual(backgroundToolNames());
     });
 });
