@@ -1,6 +1,6 @@
 // Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E); human presence by origin.
 import { projectSessionComposition } from '../../code-mode/sessions/composition.js';
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import type { SessionBusEvent, SessionEvent } from "@x/shared/dist/sessions.js";
 import type {
@@ -2190,6 +2190,40 @@ describe("pending queue (sendOrQueueMessage, steering, promotion)", () => {
             await t.sessions.sendOrQueueMessage(other, user("z"), { agent, organisation: "markeb", humanAvailable: true });
             expect(await t.takeFor(quiet.turnId)()).toEqual([{ message: user("x") }]);
             expect(t.sessions.listQueued(other).map((q) => q.message)).toEqual([user("y"), user("z")]);
+        });
+
+        // Merge of brand and human presence: a running turn that cannot be read
+        // (turn_created lookup fails) steers nothing. The entries stay queued in
+        // order and later run as their own turns, each with its own config.
+        it("nicht lesbarer Lauf: nichts gelenkt, Einträge bleiben in Reihenfolge und laufen danach mit eigener config", async () => {
+            const s = brandedSessions();
+            const sessionId = await s.sessions.createSession();
+            const { turnId } = await s.sessions.sendMessage(sessionId, user("eins"), {
+                agent,
+                organisation: "markeb",
+                humanAvailable: false,
+            });
+            // "a" could join this turn if it were readable (same brand; an
+            // attended entry may join an unattended turn).
+            await s.sessions.sendOrQueueMessage(sessionId, user("a"), { agent, organisation: "markeb", humanAvailable: true });
+            await s.sessions.sendOrQueueMessage(sessionId, user("b"), { agent, organisation: "vibemind", humanAvailable: false });
+
+            const lookup = vi.spyOn(s.fake, "getTurn").mockRejectedValueOnce(new Error("turn log unreadable"));
+            expect(await s.takeFor(turnId)()).toEqual([]);
+            expect(lookup).toHaveBeenCalledWith(turnId);
+            expect(s.sessions.listQueued(sessionId).map((q) => q.message)).toEqual([user("a"), user("b")]);
+            lookup.mockRestore();
+
+            await s.settle(turnId, sessionId);
+            expect(s.texts()).toEqual(["eins", "a"]);
+            expect(s.fake.createTurnInputs[1].config).toMatchObject({ organisation: "markeb", humanAvailable: true });
+            expect(s.sessions.listQueued(sessionId).map((q) => q.message)).toEqual([user("b")]);
+
+            const turnA = s.turnIds()[1];
+            await s.settle(turnA, sessionId);
+            expect(s.texts()).toEqual(["eins", "a", "b"]);
+            expect(s.fake.createTurnInputs[2].config).toMatchObject({ organisation: "vibemind", humanAvailable: false });
+            expect(s.sessions.listQueued(sessionId)).toEqual([]);
         });
 
         it("beim Befördern steuern nur die direkt folgenden Einträge derselben Marke den neuen Turn", async () => {
