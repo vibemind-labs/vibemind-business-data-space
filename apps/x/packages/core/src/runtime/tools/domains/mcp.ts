@@ -1,11 +1,11 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): executeMcpTool forwards ToolContext.trustedMcp to executeTool; addMcpServer writes a stdio entry only with ToolContext.humanApproved (#330 Task 17); entries and error texts reach the model only with secret values hidden, and hidden placeholders are never written back (mcp/verdeckt.ts).
+// Modified for VibeMind (Flissel/rowboat vibemind): executeMcpTool forwards ToolContext.trustedMcp to executeTool; addMcpServer writes a stdio entry only with ToolContext.humanApproved (#330 Task 17); entries reach the model only with secret values hidden (error texts already arrive cleaned from mcp.ts), and hidden placeholders are never written back (mcp/verdeckt.ts).
 // Builtin tools: mcp domain. Entries moved VERBATIM from the historical
 // monolith — the merge order in ../builtin-tools.ts preserves the original
 // catalog key order (provider-payload bytes; see the key-order test there).
 
 import { z } from "zod";
 import type { ToolContext } from "../exec-tool.js";
-import { executeTool, fehlertextOhneGeheimes, listServers, listTools } from "../../../mcp/mcp.js";
+import { executeTool, listServers, listTools } from "../../../mcp/mcp.js";
 import { enthaeltVerdecktes } from "../../../mcp/verdeckt.js";
 import container from "../../../di/container.js";
 import { IMcpConfigRepo } from "../../../mcp/repo.js";
@@ -92,9 +92,8 @@ export const mcpTools: z.infer<typeof BuiltinToolsSchema> = {
                     count: Object.keys(result.mcpServers).length,
                 };
             } catch (error) {
-                const text = await fehlertextOhneGeheimes("", error instanceof Error ? error.message : 'Unknown error');
                 return {
-                    error: `Failed to list MCP servers: ${text}`,
+                    error: `Failed to list MCP servers: ${error instanceof Error ? error.message : 'Unknown error'}`,
                 };
             }
         },
@@ -116,9 +115,8 @@ export const mcpTools: z.infer<typeof BuiltinToolsSchema> = {
                     count: result.tools.length,
                 };
             } catch (error) {
-                const text = await fehlertextOhneGeheimes(serverName, error instanceof Error ? error.message : 'Unknown error');
                 return {
-                    error: `Failed to list MCP tools: ${text}`,
+                    error: `Failed to list MCP tools: ${error instanceof Error ? error.message : 'Unknown error'}`,
                 };
             }
         },
@@ -150,10 +148,9 @@ export const mcpTools: z.infer<typeof BuiltinToolsSchema> = {
                     message: `Successfully executed tool '${toolName}' from server '${serverName}'`,
                 };
             } catch (error) {
-                const text = await fehlertextOhneGeheimes(serverName, error instanceof Error ? error.message : 'Unknown error');
                 return {
                     success: false,
-                    error: `Failed to execute MCP tool: ${text}`,
+                    error: `Failed to execute MCP tool: ${error instanceof Error ? error.message : 'Unknown error'}`,
                     hint: 'Use listMcpTools to verify the tool exists and check its schema. Ensure all required parameters are provided in the arguments field.',
                 };
             }

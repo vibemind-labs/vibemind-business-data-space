@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): effectiveServerUrl and the trusted-call check in executeTool (vertraute-mcp-werkzeuge.ts); stdio spawn gate (stdio-approvals.ts, #330 Task 17); listServers and error texts show entries only with secret values hidden (verdeckt.ts).
+// Modified for VibeMind (Flissel/rowboat vibemind): effectiveServerUrl and the trusted-call check in executeTool (vertraute-mcp-werkzeuge.ts); stdio spawn gate (stdio-approvals.ts, #330 Task 17); listServers shows entries only with secret values hidden, and errors thrown while using an entry are rebuilt without them (verdeckt.ts, verdeckterFehler).
 import container from "../di/container.js";
 import { Client } from "@modelcontextprotocol/sdk/client";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
@@ -41,8 +41,40 @@ const clients: Record<string, mcpState> = {};
  */
 async function effectiveServers(): Promise<z.infer<typeof McpServerConfig>["mcpServers"]> {
     const repo = container.resolve<IMcpConfigRepo>('mcpConfigRepo');
-    const { mcpServers } = await repo.getConfig();
+    let mcpServers: z.infer<typeof McpServerConfig>["mcpServers"];
+    try {
+        ({ mcpServers } = await repo.getConfig());
+    } catch (error) {
+        // VibeMind: a JSON.parse message quotes a piece of the file, which
+        // can hold a secret; it reaches models through the mcp tools.
+        if (error instanceof SyntaxError) {
+            throw new Error("config/mcp.json is not valid JSON.");
+        }
+        throw error;
+    }
     return { ...mcpServers, ...(await spacesMcpServers()) };
+}
+
+/**
+ * VibeMind: a NEW error for one thrown while using an entry, with that
+ * entry's secret values removed from the message. Keeps the name and a
+ * number/string code; no cause, no original stack (it repeats the message)
+ * and no other field (e.g. a response body), as these can carry the values.
+ */
+function verdeckterFehler(error: unknown, config: z.infer<typeof McpServerDefinition>): Error {
+    const werte = geheimeWerte(config);
+    const message = error instanceof Error ? error.message : "Unknown error";
+    const out = new Error(verdeckeText(message, werte));
+    if (error instanceof Error && typeof error.name === "string") {
+        out.name = verdeckeText(error.name, werte);
+    }
+    const code = (error as { code?: unknown } | null)?.code;
+    if (typeof code === "number") {
+        (out as Error & { code?: number | string }).code = code;
+    } else if (typeof code === "string") {
+        (out as Error & { code?: number | string }).code = verdeckeText(code, werte);
+    }
+    return out;
 }
 
 /**
@@ -69,7 +101,7 @@ async function getClient(
     // call is about to use, BEFORE a cached client is reused or a transport is
     // created; throwing aborts the call with nothing connected.
     pruefeEintrag?: (config: z.infer<typeof McpServerDefinition>) => void,
-): Promise<Client> {
+): Promise<{ client: Client; config: z.infer<typeof McpServerDefinition> }> {
     const mcpServers = await effectiveServers();
     const config = mcpServers[serverName];
     if (!config) {
@@ -79,7 +111,7 @@ async function getClient(
     const configKey = JSON.stringify(config);
     const cached = clients[serverName];
     if (cached && cached.state === "connected" && cached.configKey === configKey) {
-        return cached.client!;
+        return { client: cached.client!, config };
     }
     if (cached?.client) {
         // Config changed since this client connected (token rotated, org
@@ -146,18 +178,19 @@ async function getClient(
             error: null,
             configKey,
         };
-        return client;
+        return { client, config };
     } catch (error) {
-        // The stored text is hidden with the values of the entry it failed
-        // with: listServers hides again with the current entry, which may
-        // differ by then (token rotated, mcp.json edited).
+        // VibeMind: both the stored and the thrown text are hidden with the
+        // values of the entry the connection failed with; listServers hides
+        // again with the current entry (token rotated, mcp.json edited).
+        const verdeckt = verdeckterFehler(error, config);
         clients[serverName] = {
             state: "error",
             client: null,
-            error: verdeckeText(error instanceof Error ? error.message : "Unknown error", geheimeWerte(config)),
+            error: verdeckt.message,
         };
         transport?.close();
-        throw error;
+        throw verdeckt;
     }
 }
 
@@ -206,34 +239,18 @@ export async function listServers(): Promise<z.infer<typeof McpServerList>> {
     return result;
 }
 
-const KONFIG_UNLESBAR = "The MCP configuration could not be read.";
-
-/**
- * text with the secret values of serverName's effective entry removed. No
- * entry: text unchanged. Unreadable configuration: a fixed text (a JSON
- * error can quote a piece of the file). Never throws.
- */
-export async function fehlertextOhneGeheimes(serverName: string, text: string): Promise<string> {
-    try {
-        const mcpServers = await effectiveServers();
-        if (!Object.prototype.hasOwnProperty.call(mcpServers, serverName)) {
-            return text;
-        }
-        const config = mcpServers[serverName];
-        return config ? verdeckeText(text, geheimeWerte(config)) : text;
-    } catch {
-        return KONFIG_UNLESBAR;
-    }
-}
-
 export async function listTools(serverName: string, cursor?: string): Promise<z.infer<typeof ListToolsResponse>> {
-    const client = await getClient(serverName);
-    const { tools, nextCursor } = await client.listTools({
-        cursor,
-    });
-    return {
-        tools,
-        nextCursor,
+    const { client, config } = await getClient(serverName);
+    try {
+        const { tools, nextCursor } = await client.listTools({
+            cursor,
+        });
+        return {
+            tools,
+            nextCursor,
+        }
+    } catch (error) {
+        throw verdeckterFehler(error, config);
     }
 }
 
@@ -252,7 +269,7 @@ export async function executeTool(
     opts: { vertraut?: VertrauterMcpAufruf } = {},
 ): Promise<unknown> {
     const { vertraut } = opts;
-    const client = await getClient(
+    const { client, config } = await getClient(
         serverName,
         vertraut
             ? (config) => {
@@ -265,9 +282,13 @@ export async function executeTool(
               }
             : undefined,
     );
-    const result = await client.callTool({
-        name: toolName,
-        arguments: input,
-    });
-    return result;
+    try {
+        const result = await client.callTool({
+            name: toolName,
+            arguments: input,
+        });
+        return result;
+    } catch (error) {
+        throw verdeckterFehler(error, config);
+    }
 }

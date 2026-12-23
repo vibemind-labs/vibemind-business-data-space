@@ -1,13 +1,17 @@
 // Modified for VibeMind (Flissel/rowboat vibemind): listServers shows entries
 // only with their secret values hidden; connections still use the real ones.
-// Transports and the MCP client are recording fakes, nothing is connected.
+// Errors thrown by listTools/executeTool carry no secret value of the entry
+// the call ran with. Transports and the MCP client are recording fakes,
+// nothing is connected.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
     file: {} as Record<string, unknown>,
     spaces: {} as Record<string, unknown>,
-    configWirft: false,
-    connectFehler: null as string | null,
+    configFehler: null as unknown,
+    connectFehler: null as Error | null,
+    listFehler: null as Error | null,
+    callFehler: null as Error | null,
     transports: [] as Array<{ target: string; headers?: Record<string, string> }>,
 }));
 
@@ -17,7 +21,7 @@ vi.mock("../di/container.js", () => ({
             if (name !== "mcpConfigRepo") throw new Error(`unexpected resolve ${name}`);
             return {
                 getConfig: async () => {
-                    if (state.configWirft) throw new Error('Unexpected token in JSON: "probe-wert-dateistueck"');
+                    if (state.configFehler) throw state.configFehler;
                     return { mcpServers: state.file };
                 },
             };
@@ -44,16 +48,22 @@ vi.mock("@modelcontextprotocol/sdk/client/sse.js", () => ({
 vi.mock("@modelcontextprotocol/sdk/client", () => ({
     Client: class {
         async connect() {
-            if (state.connectFehler) throw new Error(state.connectFehler);
+            if (state.connectFehler) throw state.connectFehler;
         }
         async close() {}
         async listTools() {
+            if (state.listFehler) throw state.listFehler;
             return { tools: [] };
+        }
+        async callTool() {
+            if (state.callFehler) throw state.callFehler;
+            return { content: [] };
         }
     },
 }));
 
-const { cleanup, fehlertextOhneGeheimes, listServers, listTools } = await import("./mcp.js");
+const mcp = await import("./mcp.js");
+const { cleanup, executeTool, listServers, listTools } = mcp;
 
 const DATEI_HEADERS = { Authorization: "Bearer probe-wert-datei-bearer", "X-Api-Key": "probe-wert-datei-kopf" };
 const SPACES_HEADERS = { authorization: "Bearer probe-wert-spaces-sitzung" };
@@ -67,11 +77,42 @@ const PROBEWERTE = [
     "probe-wert-spaces-sitzung",
     "probe-wert-spaces-pfad",
 ];
+const UNGUELTIG = "config/mcp.json is not valid JSON.";
+
+// An error like the SDK's transport errors: a name, a numeric code, a cause
+// and extra text-carrying fields.
+function sdkFehler(message: string): Error {
+    const err = new Error(message, { cause: new Error(`cause ${message}`) });
+    err.name = "StreamableHTTPError";
+    Object.assign(err, { code: 401, responseBody: message });
+    return err;
+}
+
+async function gefangen(p: Promise<unknown>): Promise<Error & { code?: unknown; responseBody?: unknown }> {
+    try {
+        await p;
+    } catch (error) {
+        return error as Error & { code?: unknown };
+    }
+    throw new Error("expected a rejection");
+}
+
+function ohneProbewerte(err: Error, werte = PROBEWERTE): void {
+    for (const wert of werte) {
+        expect(err.message, wert).not.toContain(wert);
+        expect(String(err.stack), wert).not.toContain(wert);
+        expect(JSON.stringify(err), wert).not.toContain(wert);
+    }
+    expect(err.cause).toBeUndefined();
+    expect((err as { responseBody?: unknown }).responseBody).toBeUndefined();
+}
 
 beforeEach(async () => {
     await cleanup();
-    state.configWirft = false;
+    state.configFehler = null;
     state.connectFehler = null;
+    state.listFehler = null;
+    state.callFehler = null;
     state.transports = [];
     state.file = {
         datei: { type: "http", url: "https://h.example/probe-wert-pfad/mcp?k=probe-wert-abfrage", headers: DATEI_HEADERS },
@@ -113,7 +154,7 @@ describe("listServers hides secret values", () => {
     });
 
     it("a stored connection error is shown without the value", async () => {
-        state.connectFehler = "401 for Bearer probe-wert-datei-bearer at https://h.example/probe-wert-pfad/mcp?k=probe-wert-abfrage";
+        state.connectFehler = new Error("401 for Bearer probe-wert-datei-bearer at https://h.example/probe-wert-pfad/mcp?k=probe-wert-abfrage");
         await expect(listTools("datei")).rejects.toThrow();
         const liste = await listServers();
         expect(liste.mcpServers.datei.state).toBe("error");
@@ -123,37 +164,94 @@ describe("listServers hides secret values", () => {
             expect(fehler, wert).not.toContain(wert);
         }
     });
-
-    it("a stored error is hidden even if the entry changed after it was stored", async () => {
-        state.connectFehler = "401 for Bearer probe-wert-datei-bearer";
-        await expect(listTools("datei")).rejects.toThrow();
-        state.file = { datei: { url: "https://h.example/mcp", headers: { Authorization: "Bearer probe-wert-neu-gedreht" } } };
-        const liste = await listServers();
-        expect(liste.mcpServers.datei.error ?? "").not.toContain("probe-wert-datei-bearer");
-    });
 });
 
-describe("fehlertextOhneGeheimes", () => {
-    it("removes the secret values of the named entry", async () => {
-        const text = await fehlertextOhneGeheimes("datei", "boom Bearer probe-wert-datei-bearer probe-wert-abfrage");
-        expect(text).not.toContain("probe-wert-datei-bearer");
-        expect(text).not.toContain("probe-wert-abfrage");
-        expect(text).toContain("boom");
-        expect(await fehlertextOhneGeheimes("space-org", "x probe-wert-spaces-sitzung")).not.toContain("probe-wert-spaces-sitzung");
-        expect(await fehlertextOhneGeheimes("lokal", "x probe-wert-umgebung")).not.toContain("probe-wert-umgebung");
-    });
-
-    it("unknown names and prototype names leave the text unchanged", async () => {
-        for (const name of ["fehlt", "", "constructor", "__proto__", "toString"]) {
-            await expect(fehlertextOhneGeheimes(name, "x probe-wert-datei-bearer"), name).resolves.toBe("x probe-wert-datei-bearer");
+describe("errors are cleaned at the source", () => {
+    it("connection error: the thrown error carries no value in message or stack, no cause, keeps name and code", async () => {
+        state.connectFehler = sdkFehler("401 Bearer probe-wert-datei-bearer at https://h.example/probe-wert-pfad/mcp");
+        for (const aufruf of [() => listTools("datei"), () => executeTool("datei", "x", {})]) {
+            const err = await gefangen(aufruf());
+            expect(err).toBeInstanceOf(Error);
+            expect(err.message).toBe("401 [hidden] at https://h.example/[hidden]/mcp");
+            expect(err.name).toBe("StreamableHTTPError");
+            expect(err.code).toBe(401);
+            ohneProbewerte(err);
         }
     });
 
-    it("an unreadable configuration gives a fixed text and never throws", async () => {
-        state.configWirft = true;
-        await expect(fehlertextOhneGeheimes("datei", "Unexpected token probe-wert-dateistueck")).resolves.toBe(
-            "The MCP configuration could not be read.",
-        );
-        await expect(fehlertextOhneGeheimes("", "irgendwas")).resolves.toBe("The MCP configuration could not be read.");
+    it("client.listTools throws with the value: same", async () => {
+        state.listFehler = sdkFehler("list failed for authorization Bearer probe-wert-spaces-sitzung");
+        const err = await gefangen(listTools("space-org"));
+        expect(err.message).toContain("list failed");
+        expect(err.name).toBe("StreamableHTTPError");
+        ohneProbewerte(err);
+    });
+
+    it("client.callTool throws with the value: same", async () => {
+        state.callFehler = sdkFehler("call failed: probe-wert-datei-kopf");
+        const err = await gefangen(executeTool("datei", "x", {}));
+        expect(err.message).toContain("call failed");
+        ohneProbewerte(err);
+    });
+
+    it("a non-Error rejection becomes an Error without the value", async () => {
+        state.callFehler = "probe-wert-datei-bearer" as unknown as Error;
+        const err = await gefangen(executeTool("datei", "x", {}));
+        expect(err).toBeInstanceOf(Error);
+        ohneProbewerte(err);
+    });
+
+    it.each([
+        ["changed to a new value", () => {
+            state.file = { ...state.file, datei: { url: "https://h.example/mcp", headers: { Authorization: "Bearer probe-wert-neu-gedreht" } } };
+        }],
+        ["removed", () => {
+            const { datei: _weg, ...rest } = state.file;
+            state.file = rest;
+        }],
+    ])("entry %s after a failed call: neither the thrown text nor listServers holds the old value", async (_label, aendern) => {
+        state.connectFehler = new Error("401 for Bearer probe-wert-datei-bearer");
+        const err = await gefangen(listTools("datei"));
+        ohneProbewerte(err);
+        aendern();
+        state.connectFehler = null;
+        expect(JSON.stringify(await listServers())).not.toContain("probe-wert-datei-bearer");
+    });
+
+    it("errors raised before connecting stay as they are", async () => {
+        await expect(listTools("fehlt")).rejects.toThrow("MCP server fehlt not found");
+    });
+});
+
+describe("unreadable mcp.json", () => {
+    function kaputtesJson(): SyntaxError {
+        try {
+            JSON.parse('{"mcpServers": {"x": {"url": "https://h.example", "headers": {"A": probe-wert-dateistueck}}}}');
+        } catch (error) {
+            return error as SyntaxError;
+        }
+        throw new Error("expected a SyntaxError");
+    }
+
+    it("a SyntaxError becomes the fixed text, without a piece of the file", async () => {
+        const original = kaputtesJson();
+        expect(original).toBeInstanceOf(SyntaxError);
+        state.configFehler = original;
+        for (const aufruf of [() => listServers(), () => listTools("datei"), () => executeTool("datei", "x", {})]) {
+            const err = await gefangen(aufruf());
+            expect(err.message).toBe(UNGUELTIG);
+            expect(String(err.stack)).not.toContain("probe-wert");
+            expect(err.cause).toBeUndefined();
+        }
+    });
+
+    it("other config errors pass through unchanged", async () => {
+        const enoent = Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT" });
+        state.configFehler = enoent;
+        await expect(listServers()).rejects.toBe(enoent);
+    });
+
+    it("fehlertextOhneGeheimes is gone", () => {
+        expect("fehlertextOhneGeheimes" in mcp).toBe(false);
     });
 });

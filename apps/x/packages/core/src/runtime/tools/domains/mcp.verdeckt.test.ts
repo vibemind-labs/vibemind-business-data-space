@@ -1,12 +1,14 @@
 // Modified for VibeMind (Flissel/rowboat vibemind): the mcp tools never hand a
 // model the secret values of an MCP entry, and hidden placeholders are never
-// written back over the real values. Transports and client are fakes.
+// written back over the real values. Error texts arrive cleaned from mcp.ts
+// (verdeckterFehler). Transports and client are fakes.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
     file: {} as Record<string, unknown>,
     spaces: {} as Record<string, unknown>,
     upserts: [] as Array<{ name: string; config: unknown }>,
+    configFehler: null as unknown,
     connectFehler: null as string | null,
     callFehler: null as string | null,
 }));
@@ -16,7 +18,10 @@ vi.mock("../../../di/container.js", () => ({
         resolve: (name: string) => {
             if (name !== "mcpConfigRepo") throw new Error(`unexpected resolve ${name}`);
             return {
-                getConfig: async () => ({ mcpServers: state.file }),
+                getConfig: async () => {
+                    if (state.configFehler) throw state.configFehler;
+                    return { mcpServers: state.file };
+                },
                 upsert: async (serverName: string, config: unknown) => {
                     state.upserts.push({ name: serverName, config });
                 },
@@ -59,6 +64,7 @@ const PROBEWERTE = ["probe-wert-bearer", "probe-wert-pfad", "probe-wert-spaces",
 beforeEach(async () => {
     await cleanup();
     state.upserts = [];
+    state.configFehler = null;
     state.connectFehler = null;
     state.callFehler = null;
     state.file = {
@@ -81,6 +87,17 @@ describe("listMcpServers", () => {
         }
         expect(out.count).toBe(3);
         expect(text).toContain("https://h.example/[hidden]");
+    });
+
+    it("broken mcp.json: the fixed text, no piece of the file", async () => {
+        try {
+            JSON.parse('{"mcpServers": {"x": {"headers": {"A": probe-wert-dateistueck}}}}');
+        } catch (error) {
+            state.configFehler = error;
+        }
+        expect(state.configFehler).toBeInstanceOf(SyntaxError);
+        const out = await run("listMcpServers", {});
+        expect(out.error).toBe("Failed to list MCP servers: config/mcp.json is not valid JSON.");
     });
 
     it("its description tells the model that secret values are hidden", () => {
