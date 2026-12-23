@@ -7,6 +7,7 @@
 // process start: addMcpServer only writes mcp.json and records the approval).
 // Human presence by origin: the runs a caller starts are attended only for
 // the owner key that neither announced itself as a program nor was lowered.
+// The terminal channels (a shell on the core's machine) serve only the human.
 import fs from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import os from 'node:os';
@@ -15,6 +16,19 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { JsonValue, ResolvedAgent, ToolDescriptor, TurnEvent } from '@x/shared/dist/turns.js';
 import type { z } from 'zod';
 import type { RowboatServer } from './server.js';
+
+// Terminal channels: the core's terminal functions are spies, so no test here
+// starts a shell. Everything else of the module stays real.
+const terminalCore = vi.hoisted(() => ({
+  ensureTerminal: vi.fn(() => ({ backlog: '', running: true })),
+  writeTerminal: vi.fn(() => undefined),
+  resizeTerminal: vi.fn(() => undefined),
+  disposeTerminal: vi.fn(() => undefined),
+}));
+vi.mock('@x/core/dist/terminal/terminal.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...terminalCore,
+}));
 
 const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'rowboat-restricted-'));
 process.env.ROWBOAT_WORKDIR = workDir;
@@ -154,6 +168,8 @@ describe('restricted callers (scoped key, embed via the restricted header)', () 
       'sessions:sendMessage', 'sessions:sendOrQueueMessage', 'sessions:respondToAskHuman',
       'todo:addItem', 'todo:addSubItem', 'todo:runItem', 'todo:startChat', 'todo:chatReply', 'todo:comment',
       'spaces:invokeRowboat', 'sessions:editQueued', 'sessions:resumeTurn', 'runs:provideHumanInput',
+      // Terminal: only a human.
+      'terminal:ensure', 'terminal:input', 'terminal:resize', 'terminal:dispose',
     ]);
     server = await createRowboatServer({
       workDir,
@@ -804,6 +820,76 @@ describe('restricted callers (scoped key, embed via the restricted header)', () 
       expect(r.status).toBe(200);
       const { events } = await sessions.getTurn(turnId);
       expect((events as TEvent[]).find((e) => e.type === 'tool_permission_resolved')).toMatchObject({ decision: 'allow', source: 'delegated' });
+    });
+  });
+
+  // The terminal channels start and drive a shell on the core's machine with
+  // its whole environment: only the human. The owner key without any
+  // x-rowboat-human header reaches the core; every other caller is refused
+  // before it. The core functions are spies (terminalCore), no shell starts.
+  describe('terminal channels: only a human', () => {
+    const terminalCalls: Array<[string, unknown, keyof typeof terminalCore]> = [
+      ['terminal:ensure', { id: 't', cwd: '.', cols: 80, rows: 24 }, 'ensureTerminal'],
+      ['terminal:input', { id: 't', data: 'echo hi\r' }, 'writeTerminal'],
+      ['terminal:resize', { id: 't', cols: 100, rows: 30 }, 'resizeTerminal'],
+      ['terminal:dispose', { id: 't' }, 'disposeTerminal'],
+    ];
+
+    // node:http so that the x-rowboat-human header can go out with an empty value.
+    const rawCall = (channel: string, body: unknown, headers: Record<string, string>) =>
+      new Promise<{ status: number; message: string | undefined }>((resolve, reject) => {
+        const req = httpRequest(`${base}/rpc/${channel}`, { method: 'POST' }, (res) => {
+          let text = '';
+          res.setEncoding('utf8');
+          res.on('data', (c: string) => { text += c; });
+          res.on('end', () => {
+            const json = JSON.parse(text) as { error?: { message?: string } };
+            resolve({ status: res.statusCode ?? 0, message: json.error?.message });
+          });
+        });
+        req.on('error', reject);
+        req.setHeader('authorization', `Bearer ${server.key}`);
+        req.setHeader('content-type', 'application/json');
+        for (const [name, v] of Object.entries(headers)) req.setHeader(name, v);
+        req.end(JSON.stringify(body));
+      });
+
+    beforeEach(() => {
+      for (const spy of Object.values(terminalCore)) spy.mockClear();
+    });
+
+    const reachedCore = () => Object.values(terminalCore).reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+
+    it('the refusal names the human', () => {
+      expect(restricted.HUMAN_ONLY_TERMINAL).toMatch(/only a human/i);
+    });
+
+    describe.each(terminalCalls)('%s', (channel, body, core) => {
+      it('owner key without the header: reaches the core', async () => {
+        const r = await call(channel, body, server.key);
+        expect(r.status).toBe(200);
+        expect(terminalCore[core]).toHaveBeenCalledTimes(1);
+        expect(reachedCore()).toBe(1);
+      });
+
+      it.each([['absent'], ['']])('owner key with x-rowboat-human %j: refused, the core is not reached', async (v) => {
+        const r = await rawCall(channel, body, { 'x-rowboat-human': v });
+        expect(r.status).not.toBe(200);
+        expect(r.message).toBe(restricted.HUMAN_ONLY_TERMINAL);
+        expect(reachedCore()).toBe(0);
+      });
+
+      it('owner key lowered to a restricted principal: refused, the core is not reached', async () => {
+        const r = await call(channel, body, server.key, RESTRICTED);
+        expect(r.status).not.toBe(200);
+        expect(reachedCore()).toBe(0);
+      });
+
+      it('scoped key issued this channel: refused, the core is not reached', async () => {
+        const r = await call(channel, body, scoped);
+        expect(r.status).not.toBe(200);
+        expect(reachedCore()).toBe(0);
+      });
     });
   });
 });

@@ -21,6 +21,7 @@ import {
   originIsRestricted,
   forwardHeadersForOrigin,
   HUMAN_ONLY_ANSWER,
+  HUMAN_ONLY_TERMINAL,
 } from '@x/core/dist/security/restricted-principal.js';
 import { answeredByForCaller, humanPresentForCaller, ipcOrigin, type IpcOrigin } from './ipc-origin.js';
 // VibeMind (#330, Task 17 fix round 2): one resolution for the shell:*
@@ -2586,18 +2587,26 @@ export function setupIpcHandlers() {
       }
       return { path: result.filePaths[0] ?? null };
     },
+    // VibeMind (terminal only for a human): a shell on this machine with its
+    // whole environment; a caller that is not the human (embed-agent, or a
+    // restricted origin) is refused before the core is reached, also when the
+    // channels are not forwarded to the server.
     'terminal:ensure': async (_event, args) => {
+      if (!humanPresentForCaller()) throw new Error(HUMAN_ONLY_TERMINAL);
       return ensureTerminal(args.id, args.cwd, args.cols, args.rows);
     },
     'terminal:input': async (_event, args) => {
+      if (!humanPresentForCaller()) throw new Error(HUMAN_ONLY_TERMINAL);
       writeTerminal(args.id, args.data);
       return { success: true };
     },
     'terminal:resize': async (_event, args) => {
+      if (!humanPresentForCaller()) throw new Error(HUMAN_ONLY_TERMINAL);
       resizeTerminal(args.id, args.cols, args.rows);
       return { success: true };
     },
     'terminal:dispose': async (_event, args) => {
+      if (!humanPresentForCaller()) throw new Error(HUMAN_ONLY_TERMINAL);
       disposeTerminal(args.id);
       return { success: true };
     },

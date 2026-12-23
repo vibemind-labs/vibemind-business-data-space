@@ -24,6 +24,7 @@ import {
 import { currentAuthKind, currentHumanPresent, currentOrganisation } from './auth-context.js';
 import {
   HUMAN_ONLY_ANSWER,
+  HUMAN_ONLY_TERMINAL,
   RESTRICTED_GUARDED_CHANNELS,
   RESTRICTED_REFUSAL,
   restrictedCallRefused,
@@ -1655,18 +1656,25 @@ export function createCoreRpcHandlers(opts?: { sessionsIndexReady?: Promise<void
         return { success: false, error: message };
       }
     },
+    // VibeMind (terminal only for a human): a shell on the core's machine with
+    // its whole environment; a caller that is not the human is refused before
+    // the core is reached.
     'terminal:ensure': async (args) => {
+      if (!currentHumanPresent()) throw new Error(HUMAN_ONLY_TERMINAL);
       return ensureTerminal(args.id, args.cwd, args.cols, args.rows);
     },
     'terminal:input': async (args) => {
+      if (!currentHumanPresent()) throw new Error(HUMAN_ONLY_TERMINAL);
       writeTerminal(args.id, args.data);
       return { success: true };
     },
     'terminal:resize': async (args) => {
+      if (!currentHumanPresent()) throw new Error(HUMAN_ONLY_TERMINAL);
       resizeTerminal(args.id, args.cols, args.rows);
       return { success: true };
     },
     'terminal:dispose': async (args) => {
+      if (!currentHumanPresent()) throw new Error(HUMAN_ONLY_TERMINAL);
       disposeTerminal(args.id);
       return { success: true };
     },

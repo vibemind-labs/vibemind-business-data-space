@@ -346,6 +346,15 @@ describe("restricted caller: Spaces authority, tool execution, app consent (fix 
         }
     });
 
+    // The terminal channels start and drive a shell on the core's machine:
+    // only a human (the hosts also refuse every caller that is not the human).
+    it("denies the terminal channels", async () => {
+        for (const channel of ["terminal:ensure", "terminal:input", "terminal:resize", "terminal:dispose"]) {
+            expect(RESTRICTED_DENIED_CHANNELS.has(channel), channel).toBe(true);
+            expect(await refused(channel, {}), channel).toBe(true);
+        }
+    });
+
     it("leaves the todo channels the Freigabe and Werkbank bots use open", async () => {
         for (const channel of ["todo:get", "todo:plannerSignals", "todo:addSuggestions", "todo:withdrawSuggestion", "todo:setChecked"]) {
             expect(RESTRICTED_GUARDED_CHANNELS.has(channel), channel).toBe(false);

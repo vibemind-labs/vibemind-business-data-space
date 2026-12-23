@@ -52,6 +52,9 @@
 //    are the human's. An embed connection that announced itself as a program
 //    ("embed-agent") is never the human; the server's counterpart is the
 //    HUMAN_ABSENT_HEADER on the owner key (apps/server auth-context.ts).
+// 7. Terminal only for a human: the terminal:* invoke channels are in the deny
+//    set, and both hosts refuse them for every caller that is not the human
+//    (HUMAN_ONLY_TERMINAL).
 
 import path from "node:path";
 import container from "../di/container.js";
@@ -59,7 +62,7 @@ import type { ICodeSessionsRepo } from "../code-mode/sessions/repo.js";
 import { isProtectedEntryPath, isProtectedPath } from "../runtime/tools/protected-paths.js";
 import { workspaceOpTouchesProtected, type HumanWorkspaceOp } from "../config/human-config-writes.js";
 import { isPlainHomePrefix, resolveShellPath } from "../workspace/shell-path.js";
-import { HUMAN_ABSENT_HEADER, HUMAN_ABSENT_VALUE, HUMAN_ONLY_ANSWER } from "./human-presence-header.js";
+import { HUMAN_ABSENT_HEADER, HUMAN_ABSENT_VALUE, HUMAN_ONLY_ANSWER, HUMAN_ONLY_TERMINAL } from "./human-presence-header.js";
 
 export const RESTRICTED_REFUSAL =
     "This caller may not read or change protected workspace entries (config/, keys, channels/, app data).";
@@ -115,7 +118,7 @@ export const RESTRICTED_PRINCIPAL_HEADER = "x-rowboat-principal";
 // A caller announces itself as a program with HUMAN_ABSENT_HEADER (defined in
 // the import-free leaf human-presence-header.ts, which the server's auth
 // middleware reads without loading the core).
-export { HUMAN_ABSENT_HEADER, HUMAN_ABSENT_VALUE, HUMAN_ONLY_ANSWER };
+export { HUMAN_ABSENT_HEADER, HUMAN_ABSENT_VALUE, HUMAN_ONLY_ANSWER, HUMAN_ONLY_TERMINAL };
 
 export function forwardHeadersForOrigin(origin: CallerOrigin, embedTrusted: boolean = EMBED_IS_TRUSTED): Record<string, string> {
     return {
@@ -369,6 +372,13 @@ export const RESTRICTED_DENIED_CHANNELS: ReadonlyMap<string, string> = new Map([
     ["todo:setPlanner", "the todo planner's scheduled headless agent"],
     ["oauth:deliverLoopbackCallback", "completes an in-flight OAuth sign-in with a callback URL of the caller's choosing"],
     ["referral:claim", "redeems a referral code on the user's Rowboat account"],
+    // Terminal only for a human: a shell on the core's machine with its whole
+    // environment. The hosts also refuse every caller that is not the human
+    // (HUMAN_ONLY_TERMINAL); this entry refuses a restricted caller first.
+    ["terminal:ensure", "starts a shell on the core's machine with its whole environment"],
+    ["terminal:input", "types into a shell on the core's machine"],
+    ["terminal:resize", "resizes a shell on the core's machine"],
+    ["terminal:dispose", "ends a shell on the core's machine"],
 ]);
 
 // Refused only for some arguments. The first three set an approval policy: the
