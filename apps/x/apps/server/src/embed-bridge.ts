@@ -13,7 +13,7 @@ import { extractBearer, tokenMatches } from './auth.js';
 // IPC-Handler aufruft. Nur 127.0.0.1, Token pro Start, erste Nachricht = hello. Der Kern hier
 // kennt kein Electron; apps/main/src/embed-host.ts verdrahtet ihn mit der Handler-Tabelle.
 // Modified for VibeMind (Flissel/rowboat vibemind): hello mit unattended, EmbedSender.unattended
-// (Mensch-dabei nach Herkunft).
+// (Mensch-dabei nach Herkunft); welcome bestaetigt die Anmeldung mit unattended: true.
 
 export const EMBED_PROTOCOL_VERSION = 1;
 export const EMBED_MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
@@ -202,7 +202,14 @@ export async function startEmbedBridge(opts: EmbedBridgeOptions): Promise<EmbedB
         } catch (err) {
           log(`[embed] invokeChannels failed: ${errorMessage(err)}`);
         }
-        sendJson({ type: 'welcome', v: EMBED_PROTOCOL_VERSION, invokeChannels: channels });
+        // Bestaetigt die Anmeldung als Programm: unattended: true nur dann, sonst fehlt das Feld ganz.
+        // So erkennt das Programm ein Rowboat, das das Feld im hello verworfen haette.
+        sendJson({
+          type: 'welcome',
+          v: EMBED_PROTOCOL_VERSION,
+          invokeChannels: channels,
+          ...(own.unattended ? { unattended: true } : {}),
+        });
         return;
       }
       if (msg.type === 'hello') return;

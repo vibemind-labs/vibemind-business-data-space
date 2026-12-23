@@ -233,6 +233,29 @@ describe('Einbettungszugang: Anmeldung als Programm', () => {
       { type: 'hello', v: 1, token: TOKEN, unattended: false },
     )).unattended).toBe(true)
   })
+  // Bestaetigung im welcome: ein aelteres Rowboat verwirft das Feld stillschweigend; das Programm
+  // erkennt die Anmeldung nur an welcome.unattended === true. Ohne Anmeldung fehlt der Schluessel.
+  async function welcomeNach(hello: Msg) {
+    const { b } = await bridge()
+    const c = client(b); await c.opened
+    c.send(hello)
+    return c.next()
+  }
+  it('welcome bestaetigt hello mit unattended: true mit unattended: true', async () => {
+    const welcome = await welcomeNach({ type: 'hello', v: 1, token: TOKEN, unattended: true })
+    expect(welcome.type).toBe('welcome')
+    expect(welcome.unattended).toBe(true)
+  })
+  it('welcome nach hello ohne das Feld hat keinen Schluessel unattended', async () => {
+    const welcome = await welcomeNach({ type: 'hello', v: 1, token: TOKEN })
+    expect(welcome.type).toBe('welcome')
+    expect(Object.keys(welcome)).not.toContain('unattended')
+  })
+  it('welcome nach hello mit unattended: false hat keinen Schluessel unattended', async () => {
+    const welcome = await welcomeNach({ type: 'hello', v: 1, token: TOKEN, unattended: false })
+    expect(welcome.type).toBe('welcome')
+    expect(Object.keys(welcome)).not.toContain('unattended')
+  })
   it('unattended, das kein Wahrheitswert ist, schliesst mit 4401', async () => {
     const { b, calls } = await bridge()
     const c = client(b); await c.opened
