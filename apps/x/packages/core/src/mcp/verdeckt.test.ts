@@ -7,6 +7,7 @@ import {
     enthaeltVerdecktes,
     geheimeWerte,
     verdeckeEintrag,
+    verdeckeFehlertext,
     verdeckeText,
     verdeckeUrl,
 } from "./verdeckt.js";
@@ -120,6 +121,27 @@ describe("geheimeWerte", () => {
         expect(werte).toContain("server.js");
     });
 
+    it("the part after '=' of an argument alone, and the fragment of a URL", () => {
+        expect(geheimeWerte({ command: "node", args: ["--token=probe-wert-argument"] })).toContain("probe-wert-argument");
+        expect(geheimeWerte({ url: "https://h.example/mcp#probe-wert-fragment" })).toContain("probe-wert-fragment");
+    });
+
+    it("parts are also split at ';' and ',' (cookies, lists)", () => {
+        const werte = geheimeWerte({
+            url: "https://h.example/mcp",
+            headers: { Cookie: "sid=probe-wert-sitzung; x=1", Liste: "a=probe-wert-eins,b=probe-wert-zwei" },
+        });
+        expect(werte).toContain("probe-wert-sitzung");
+        expect(werte).toContain("probe-wert-eins");
+        expect(werte).toContain("probe-wert-zwei");
+        expect(werte.filter((w) => w !== "sid=probe-wert-sitzung; x=1" && w !== "a=probe-wert-eins,b=probe-wert-zwei")
+            .some((w) => w.includes(";") || w.includes(","))).toBe(false);
+    });
+
+    it("a query without '=' counts as a value", () => {
+        expect(geheimeWerte({ url: "https://h.example/mcp?abcdef0123456789" })).toContain("abcdef0123456789");
+    });
+
     it("minimum length, no duplicates, longest first", () => {
         const werte = geheimeWerte({
             url: "https://h.example/mcp",
@@ -154,6 +176,32 @@ describe("verdeckeText", () => {
 
     it("an empty value changes nothing", () => {
         expect(verdeckeText("abc", [""])).toBe("abc");
+    });
+});
+
+describe("verdeckeFehlertext", () => {
+    const config = {
+        url: "https://h.example/probe-wert-pfad/mcp?token=probe-wert-abfrage",
+        headers: { Authorization: "Bearer probe-wert-bearer-1234" },
+    };
+
+    it("the whole address becomes protocol//host/[hidden]", () => {
+        expect(verdeckeFehlertext(`fetch ${config.url} failed`, config)).toBe("fetch https://h.example/[hidden] failed");
+    });
+
+    it("also in its normalized form (URL.href)", () => {
+        const roh = { url: "HTTPS://H.Example/probe-wert-pfad" };
+        expect(new URL(roh.url).href).toBe("https://h.example/probe-wert-pfad");
+        expect(verdeckeFehlertext("GET https://h.example/probe-wert-pfad: 404", roh)).toBe("GET https://h.example/[hidden]: 404");
+    });
+
+    it("then every other secret value as before", () => {
+        const text = verdeckeFehlertext("401 Bearer probe-wert-bearer-1234 for https://h.example/probe-wert-pfad/mcp", config);
+        expect(text).toBe(`401 ${VERDECKT} for https://h.example/${VERDECKT}/mcp`);
+    });
+
+    it("an entry without url: only the values", () => {
+        expect(verdeckeFehlertext("x probe-wert-umgebung", STDIO)).toBe(`x ${VERDECKT}`);
     });
 });
 

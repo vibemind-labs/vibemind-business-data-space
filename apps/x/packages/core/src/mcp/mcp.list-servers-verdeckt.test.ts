@@ -12,7 +12,19 @@ const state = vi.hoisted(() => ({
     connectFehler: null as Error | null,
     listFehler: null as Error | null,
     callFehler: null as Error | null,
-    transports: [] as Array<{ target: string; headers?: Record<string, string> }>,
+    transports: [] as Array<{ target: string; headers?: Record<string, string>; args?: string[]; env?: Record<string, string> }>,
+}));
+
+// The real spawn gate is covered in mcp.stdio-gate.test.ts; here every stdio
+// entry counts as approved so the recorded transport shows what is passed on.
+vi.mock("./stdio-approvals.js", () => ({ isStdioEntryApproved: () => true }));
+vi.mock("@modelcontextprotocol/sdk/client/stdio.js", () => ({
+    StdioClientTransport: class {
+        constructor(opts: { command: string; args?: string[]; env?: Record<string, string> }) {
+            state.transports.push({ target: opts.command, args: opts.args, env: opts.env });
+        }
+        close() {}
+    },
 }));
 
 vi.mock("../di/container.js", () => ({
@@ -153,6 +165,21 @@ describe("listServers hides secret values", () => {
         expect(liste.mcpServers.datei.state).toBe("connected");
     });
 
+    it("listServers does not touch the cached client: a second listTools builds no new transport", async () => {
+        await listTools("datei");
+        await listServers();
+        await listTools("datei");
+        expect(state.transports).toHaveLength(1);
+    });
+
+    it("an approved stdio entry still gets its REAL args and env after listServers", async () => {
+        await listServers();
+        await listTools("lokal");
+        expect(state.transports).toEqual([
+            { target: "node", args: ["--key=probe-wert-argument"], env: { API_KEY: "probe-wert-umgebung" } },
+        ]);
+    });
+
     it("a stored connection error is shown without the value", async () => {
         state.connectFehler = new Error("401 for Bearer probe-wert-datei-bearer at https://h.example/probe-wert-pfad/mcp?k=probe-wert-abfrage");
         await expect(listTools("datei")).rejects.toThrow();
@@ -172,7 +199,9 @@ describe("errors are cleaned at the source", () => {
         for (const aufruf of [() => listTools("datei"), () => executeTool("datei", "x", {})]) {
             const err = await gefangen(aufruf());
             expect(err).toBeInstanceOf(Error);
-            expect(err.message).toBe("401 [hidden] at https://h.example/[hidden]/mcp");
+            expect(err.message).toBe(
+                "401 [hidden] at https://h.example/[hidden]/mcp (cause: cause 401 [hidden] at https://h.example/[hidden]/mcp)",
+            );
             expect(err.name).toBe("StreamableHTTPError");
             expect(err.code).toBe(401);
             ohneProbewerte(err);
@@ -216,6 +245,49 @@ describe("errors are cleaned at the source", () => {
         aendern();
         state.connectFehler = null;
         expect(JSON.stringify(await listServers())).not.toContain("probe-wert-datei-bearer");
+    });
+
+    it("the cause chain stays readable as text: fetch failed (cause: connect ECONNREFUSED ...), no cause property", async () => {
+        state.connectFehler = new Error("fetch failed", {
+            cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8156"), { code: "ECONNREFUSED" }),
+        });
+        const err = await gefangen(listTools("datei"));
+        expect(err.message).toBe("fetch failed (cause: connect ECONNREFUSED 127.0.0.1:8156)");
+        expect(err.cause).toBeUndefined();
+        const liste = await listServers();
+        expect(liste.mcpServers.datei.error).toBe("fetch failed (cause: connect ECONNREFUSED 127.0.0.1:8156)");
+    });
+
+    it("causes are cleaned, at most three levels, a string code stands in for an empty message", async () => {
+        const tief = new Error("ebene 4 probe-wert-datei-kopf");
+        const drei = new Error("", { cause: tief });
+        Object.assign(drei, { code: "ECONNRESET" });
+        const zwei = new Error("ebene 2 Bearer probe-wert-datei-bearer", { cause: drei });
+        const eins = new Error("ebene 1 https://h.example/probe-wert-pfad/mcp?k=probe-wert-abfrage", { cause: zwei });
+        state.connectFehler = new Error("oben", { cause: eins });
+        const err = await gefangen(listTools("datei"));
+        expect(err.message).toBe(
+            "oben (cause: ebene 1 https://h.example/[hidden]) (cause: ebene 2 [hidden]) (cause: ECONNRESET)",
+        );
+        ohneProbewerte(err);
+    });
+
+    it("a cause that is neither an Error with a message nor has a string code adds nothing", async () => {
+        state.connectFehler = new Error("oben", { cause: { message: "probe-wert-datei-kopf" } });
+        const err = await gefangen(listTools("datei"));
+        expect(err.message).toBe("oben");
+    });
+
+    it("the whole address in an error becomes protocol//host/[hidden]", async () => {
+        state.connectFehler = new Error("GET https://h.example/probe-wert-pfad/mcp?k=probe-wert-abfrage returned 401");
+        const err = await gefangen(executeTool("datei", "x", {}));
+        expect(err.message).toBe("GET https://h.example/[hidden] returned 401");
+    });
+
+    it("a string code holding a probe value is cleaned", async () => {
+        state.connectFehler = Object.assign(new Error("boom"), { code: "E_probe-wert-datei-kopf" });
+        const err = await gefangen(listTools("datei"));
+        expect(err.code).toBe("E_[hidden]");
     });
 
     it("errors raised before connecting stay as they are", async () => {

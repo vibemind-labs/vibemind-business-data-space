@@ -20,7 +20,7 @@ import {
 } from "@x/shared/dist/vertraute-mcp-werkzeuge.js";
 import { spacesMcpServers } from "../spaces/orgs.js";
 import { isStdioEntryApproved } from "./stdio-approvals.js";
-import { geheimeWerte, verdeckeEintrag, verdeckeText } from "./verdeckt.js";
+import { verdeckeEintrag, verdeckeFehlertext } from "./verdeckt.js";
 
 type mcpState = {
     state: z.infer<typeof connectionState>,
@@ -55,24 +55,40 @@ async function effectiveServers(): Promise<z.infer<typeof McpServerConfig>["mcpS
     return { ...mcpServers, ...(await spacesMcpServers()) };
 }
 
+const MAX_URSACHEN = 3;
+
 /**
  * VibeMind: a NEW error for one thrown while using an entry, with that
- * entry's secret values removed from the message. Keeps the name and a
- * number/string code; no cause, no original stack (it repeats the message)
- * and no other field (e.g. a response body), as these can carry the values.
+ * entry's secret values removed from the message (verdeckeFehlertext). Up to
+ * MAX_URSACHEN levels of the cause chain are appended as cleaned text
+ * ("<message> (cause: <cause>)"), so "fetch failed" keeps its reason. Keeps
+ * the name and a number/string code; no cause property, no original stack
+ * (it repeats the message) and no other field (e.g. a response body), as
+ * these can carry the values.
  */
 function verdeckterFehler(error: unknown, config: z.infer<typeof McpServerDefinition>): Error {
-    const werte = geheimeWerte(config);
     const message = error instanceof Error ? error.message : "Unknown error";
-    const out = new Error(verdeckeText(message, werte));
+    let text = verdeckeFehlertext(message, config);
+    let ursache: unknown = error instanceof Error ? error.cause : undefined;
+    for (let ebene = 0; ebene < MAX_URSACHEN && ursache !== undefined && ursache !== null; ebene++) {
+        const ursachenCode = (ursache as { code?: unknown }).code;
+        const teil = ursache instanceof Error && ursache.message.length > 0
+            ? ursache.message
+            : typeof ursachenCode === "string" ? ursachenCode : null;
+        if (teil !== null) {
+            text += ` (cause: ${verdeckeFehlertext(teil, config)})`;
+        }
+        ursache = ursache instanceof Error ? ursache.cause : undefined;
+    }
+    const out = new Error(text);
     if (error instanceof Error && typeof error.name === "string") {
-        out.name = verdeckeText(error.name, werte);
+        out.name = verdeckeFehlertext(error.name, config);
     }
     const code = (error as { code?: unknown } | null)?.code;
     if (typeof code === "number") {
         (out as Error & { code?: number | string }).code = code;
     } else if (typeof code === "string") {
-        (out as Error & { code?: number | string }).code = verdeckeText(code, werte);
+        (out as Error & { code?: number | string }).code = verdeckeFehlertext(code, config);
     }
     return out;
 }
@@ -233,7 +249,7 @@ export async function listServers(): Promise<z.infer<typeof McpServerList>> {
         result.mcpServers[serverName] = {
             config: verdeckeEintrag(config),
             state: state ? state.state : "disconnected",
-            error: error === null ? null : verdeckeText(error, geheimeWerte(config)),
+            error: error === null ? null : verdeckeFehlertext(error, config),
         };
     }
     return result;

@@ -81,7 +81,7 @@ export const mcpTools: z.infer<typeof BuiltinToolsSchema> = {
 
     listMcpServers: {
         permission: "none",
-        description: 'List all available MCP servers from the configuration. Secret values (header values, env values, command arguments and everything in a URL after the host) are shown as "[hidden]" and cannot be read with any tool.',
+        description: 'List all available MCP servers from the configuration. Secret values (header values, env values, command arguments and everything in a URL after the host) are shown as "[hidden]".',
         inputSchema: z.object({}),
         execute: async () => {
             try {

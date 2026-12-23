@@ -77,11 +77,12 @@ function dekodiert(wert: string): string[] {
     }
 }
 
-// A value whole, its whitespace-separated parts ("Bearer <token>") and, for
-// parts like "--token=<value>", what follows the first "=".
+// A value whole, its parts separated by whitespace, ";" or "," ("Bearer
+// <token>", cookies, lists) and, for parts like "--token=<value>", what
+// follows the first "=".
 function mitTeilen(wert: string): string[] {
     const out = [wert];
-    for (const teil of wert.split(/\s+/)) {
+    for (const teil of wert.split(/[\s;,]+/)) {
         out.push(teil);
         const gleich = teil.indexOf("=");
         if (gleich >= 0) out.push(teil.slice(gleich + 1));
@@ -102,7 +103,8 @@ function urlTeile(url: string): string[] {
     const abfrage = parsed.search.replace(/^\?/, "");
     for (const paar of abfrage.split("&")) {
         const gleich = paar.indexOf("=");
-        if (gleich >= 0) out.push(...dekodiert(paar.slice(gleich + 1)));
+        // A query part without "=" ("?<key>") counts as a value itself.
+        out.push(...dekodiert(gleich >= 0 ? paar.slice(gleich + 1) : paar));
     }
     for (const wert of parsed.searchParams.values()) out.push(wert);
     out.push(...dekodiert(parsed.hash.replace(/^#/, "")));
@@ -135,6 +137,30 @@ export function verdeckeText(text: string, werte: readonly string[]): string {
         out = out.split(wert).join(VERDECKT);
     }
     return out;
+}
+
+/**
+ * An error text cleaned for one entry, still readable: the entry's whole
+ * address (raw and as URL.href) first becomes verdeckeUrl(url), so the text
+ * keeps "protocol//host/[hidden]"; then every other secret value goes
+ * (verdeckeText with geheimeWerte).
+ */
+export function verdeckeFehlertext(text: string, config: Eintrag): string {
+    const f = felder(config);
+    let out = text;
+    if (typeof f.url === "string" && f.url.length > 0) {
+        const formen = [f.url];
+        try {
+            formen.push(new URL(f.url).href);
+        } catch {
+            // unreadable address: only the raw form
+        }
+        const ersatz = verdeckeUrl(f.url);
+        for (const form of [...new Set(formen)].sort((a, b) => b.length - a.length)) {
+            out = out.split(form).join(ersatz);
+        }
+    }
+    return verdeckeText(out, geheimeWerte(config));
 }
 
 /** True when a definition carries a VERDECKT placeholder in a value field. */

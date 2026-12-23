@@ -30,6 +30,17 @@ vi.mock("../../../di/container.js", () => ({
     },
 }));
 vi.mock("../../../spaces/orgs.js", () => ({ spacesMcpServers: async () => state.spaces }));
+const approveStdioEntry = vi.hoisted(() => vi.fn());
+vi.mock("../../../mcp/stdio-approvals.js", async (importOriginal) => {
+    const original = await importOriginal<typeof import("../../../mcp/stdio-approvals.js")>();
+    return {
+        ...original,
+        approveStdioEntry: (...args: Parameters<typeof original.approveStdioEntry>) => {
+            approveStdioEntry(...args);
+            return original.approveStdioEntry(...args);
+        },
+    };
+});
 vi.mock("@modelcontextprotocol/sdk/client/streamableHttp.js", () => ({
     StreamableHTTPClientTransport: class {
         close() {}
@@ -64,6 +75,7 @@ const PROBEWERTE = ["probe-wert-bearer", "probe-wert-pfad", "probe-wert-spaces",
 beforeEach(async () => {
     await cleanup();
     state.upserts = [];
+    approveStdioEntry.mockClear();
     state.configFehler = null;
     state.connectFehler = null;
     state.callFehler = null;
@@ -101,7 +113,9 @@ describe("listMcpServers", () => {
     });
 
     it("its description tells the model that secret values are hidden", () => {
-        expect(mcpTools.listMcpServers.description).toContain('"[hidden]"');
+        expect(mcpTools.listMcpServers.description).toBe(
+            'List all available MCP servers from the configuration. Secret values (header values, env values, command arguments and everything in a URL after the host) are shown as "[hidden]".',
+        );
     });
 });
 
@@ -117,6 +131,19 @@ describe("addMcpServer refuses hidden placeholders", () => {
         expect(out.error).toContain("[hidden]");
         expect(out.error).toMatch(/Settings/);
         expect(state.upserts).toEqual([]);
+        expect(approveStdioEntry).not.toHaveBeenCalled();
+    });
+
+    it("a stdio entry with a placeholder is not approved, even with humanApproved; without one it is", async () => {
+        const mitPlatzhalter = { command: "node", args: ["server.js"], env: { KEY: "[hidden]" } };
+        const out = await run("addMcpServer", { serverName: "lokal", config: mitPlatzhalter }, { humanApproved: true });
+        expect(out.success).toBe(false);
+        expect(approveStdioEntry).not.toHaveBeenCalled();
+        expect(state.upserts).toEqual([]);
+        // Control: the spy sees a real approval.
+        const echt = { command: "node", args: ["server.js"], env: { KEY: "probe-wert-neu-env" } };
+        expect(await run("addMcpServer", { serverName: "lokal", config: echt }, { humanApproved: true })).toMatchObject({ success: true });
+        expect(approveStdioEntry).toHaveBeenCalledWith("lokal", echt);
     });
 
     it("an http entry without placeholders is written as before", async () => {
