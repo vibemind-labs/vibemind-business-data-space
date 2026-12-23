@@ -195,6 +195,20 @@ describe("RealToolRegistry", () => {
         expect(calls[2].ctx).not.toHaveProperty("humanAvailable");
     });
 
+    // Modified for VibeMind (Flissel/rowboat vibemind): the shell lock reaches execTool.
+    it("passes shellLocked into the ToolContext only when strictly true", async () => {
+        const { registry, calls } = makeRegistry(async () => ({ ok: 1 }));
+        const tool = (await registry.resolve(descriptor())) as SyncRuntimeTool;
+        await tool.execute({}, makeCtx({ shellLocked: true }));
+        await tool.execute({}, makeCtx({ shellLocked: false }));
+        await tool.execute({}, makeCtx());
+        await tool.execute({}, makeCtx({ shellLocked: "yes" } as unknown as Partial<ToolExecutionContext>));
+        expect(calls[0].ctx.shellLocked).toBe(true);
+        expect(calls[1].ctx).not.toHaveProperty("shellLocked");
+        expect(calls[2].ctx).not.toHaveProperty("shellLocked");
+        expect(calls[3].ctx).not.toHaveProperty("shellLocked");
+    });
+
     it("passes headlessSandbox into the ToolContext only when set", async () => {
         const { registry, calls } = makeRegistry(async () => ({ ok: 1 }));
         const tool = (await registry.resolve(descriptor())) as SyncRuntimeTool;

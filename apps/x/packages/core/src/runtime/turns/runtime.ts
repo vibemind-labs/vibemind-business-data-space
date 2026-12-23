@@ -4,7 +4,8 @@
 // on the invocation and bound to the executed entry. Human-only requests
 // (protected paths, ticket #330) skip the classifier; only a human's allow
 // marks the execution humanApproved. Turns without a human are never offered
-// (and never execute) the built-in browser (human-present-tools).
+// (and never execute) the built-in browser (human-present-tools), nor the
+// built-in shell unless they are a desktop chat's child (shell-lock).
 import { z } from "zod";
 import type { TurnAnalytics } from "@x/shared/dist/analytics.js";
 import {
@@ -70,6 +71,7 @@ import { HotStream } from "./stream.js";
 import type { IToolRegistry, RuntimeTool, SyncRuntimeTool } from "./tool-registry.js";
 import { CHANNEL_RUN_INSTRUCTIONS, ChannelRunGuard, type IChannelRunGuard } from "./channel-run-guard.js";
 import { offeredWithoutHuman } from "./human-present-tools.js";
+import { offeredInShellLockedTurn, shellLockedTurn } from "./shell-lock.js";
 
 const BROWSER_NEEDS_HUMAN_MESSAGE =
     "The built-in browser is only available when a human is present.";
@@ -166,6 +168,21 @@ export class TurnRuntime implements ITurnRuntime {
             resolved = {
                 ...resolved,
                 tools: resolved.tools.filter(offeredWithoutHuman),
+            };
+        }
+        if (
+            shellLockedTurn({
+                channel: !!channel,
+                sessionId: input.sessionId ?? null,
+                humanAvailable: input.config.humanAvailable,
+                sandboxExempt: input.config.sandbox?.exempt === true,
+            })
+        ) {
+            // No human and not a desktop chat's child (or a channel run): the
+            // built-in shell is never offered. Same place as the filters above.
+            resolved = {
+                ...resolved,
+                tools: resolved.tools.filter(offeredInShellLockedTurn),
             };
         }
         const turnId = await this.idGenerator.next();
@@ -1200,6 +1217,15 @@ class TurnAdvance {
             // Runs no user watches are confined to the file sandbox.
             const sandboxed =
                 !!channel || (this.definition.sessionId === null && !desktopChild);
+            // VibeMind shell lock: execTool refuses executeCommand (second
+            // line behind the createTurn filter, e.g. a stored snapshot or a
+            // skill that adds it mid-turn).
+            const shellLocked = shellLockedTurn({
+                channel: !!channel,
+                sessionId: this.definition.sessionId,
+                humanAvailable: this.definition.config.humanAvailable,
+                sandboxExempt: scope?.exempt === true,
+            });
             const trustedMcp = this.trustedMcpCalls.get(tc.toolCallId);
             // VibeMind #330: only a human's allow in the permission prompt
             // lets execTool write protected paths (never the classifier, never
@@ -1228,6 +1254,7 @@ class TurnAdvance {
                 // VibeMind: tools that start further runs (todo-add) keep
                 // a turn without a human from starting an attended one.
                 humanAvailable: this.definition.config.humanAvailable,
+                ...(shellLocked ? { shellLocked: true } : {}),
                 reportProgress: async (progress) => {
                     await this.append({
                         type: "tool_progress",

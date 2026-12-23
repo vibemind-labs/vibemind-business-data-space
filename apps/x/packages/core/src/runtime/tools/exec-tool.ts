@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): ToolContext.channel / autorunContentForbidden / headlessSandbox, channel quarantine (Teil E); ToolContext.trustedMcp; protected paths need ToolContext.humanApproved (#330); ToolContext.humanAvailable (built-in browser lock).
+// Modified for VibeMind (Flissel/rowboat vibemind): ToolContext.channel / autorunContentForbidden / headlessSandbox, channel quarantine (Teil E); ToolContext.trustedMcp; protected paths need ToolContext.humanApproved (#330); ToolContext.humanAvailable (built-in browser lock); ToolContext.shellLocked, executeCommand refused when shell-locked or sandboxed (shell lock).
 import { ToolAttachment } from "@x/shared/dist/agent.js";
 import type { VertrauterMcpAufruf } from "@x/shared/dist/vertraute-mcp-werkzeuge.js";
 import { RunEvent } from "@x/shared/dist/runs.js";
@@ -61,7 +61,15 @@ export interface ToolContext {
     // Unset (legacy runs) means unknown; only an explicit false counts as
     // "no human present" — todo-add then starts delegated runs unattended.
     humanAvailable?: boolean;
+    // Modified for VibeMind (Flissel/rowboat vibemind): true for every tool
+    // call of a run that must not use the shell (runtime/turns/shell-lock.ts:
+    // channel runs, runs without a human that are not a desktop chat's
+    // child). execTool then refuses executeCommand.
+    shellLocked?: boolean;
 }
+
+const SHELL_LOCKED_MESSAGE =
+    "Shell commands are not available in runs without a human. Use the file tools instead: file-grep to search file contents, file-glob to find files by name, file-readText to read a file, file-list to list a folder.";
 
 async function execMcpTool(agentTool: z.infer<typeof ToolAttachment> & { type: "mcp" }, input: Record<string, unknown>, ctx?: ToolContext): Promise<unknown> {
     const result = await executeTool(
@@ -104,6 +112,12 @@ export async function execTool(agentTool: z.infer<typeof ToolAttachment>, input:
                 return {
                     error: `"${agentTool.name}" would read or change a protected workspace path (config/, keys, channels/, app data) or call Rowboat's own local server. This needs the human's approval in the permission prompt; it was not given for this call.`,
                 };
+            }
+            // Shell lock (runtime/turns/shell-lock.ts): runs without a human
+            // (shellLocked) and every sandboxed run (headless, channel,
+            // legacy engine) never run a shell command.
+            if (agentTool.name === "executeCommand" && (ctx?.shellLocked === true || ctx?.headlessSandbox)) {
+                return { error: SHELL_LOCKED_MESSAGE };
             }
             return builtinTool.execute(input, ctx);
         }

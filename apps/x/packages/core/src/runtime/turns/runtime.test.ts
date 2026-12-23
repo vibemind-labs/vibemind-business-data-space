@@ -1,5 +1,5 @@
 // Modified for VibeMind (Flissel/rowboat vibemind): channel-run tests (Teil E);
-// the built-in browser in turns without a human.
+// the built-in browser and the built-in shell in turns without a human.
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import {
@@ -4261,4 +4261,106 @@ describe("built-in browser in turns without a human (VibeMind)", () => {
         }
         expect(contexts.map((c) => c.humanAvailable)).toEqual([false, false, true, true]);
     });
+});
+
+// ---------------------------------------------------------------------------
+// VibeMind: the built-in shell (executeCommand) in turns without a human
+// ---------------------------------------------------------------------------
+
+describe("built-in shell in turns without a human (VibeMind)", () => {
+    const builtin = (name: string): z.infer<typeof ToolDescriptor> => ({
+        toolId: `builtin:${name}`,
+        name,
+        description: name,
+        inputSchema: {},
+        execution: "sync",
+        requiresHuman: false,
+    });
+    const shell = builtin("executeCommand");
+    const fileGrep = builtin("file-grep");
+
+    const shellAgent: z.infer<typeof ResolvedAgent> = {
+        ...defaultAgent,
+        tools: [shell, fileGrep, echoDescriptor],
+    };
+
+    // A guard that lets everything through: the shell lock alone must hold
+    // in a channel run, not only the channel filter.
+    const permissiveGuard: IChannelRunGuard = {
+        offers: () => true,
+        check: async () => ({ kind: "allow" as const }),
+    };
+
+    type Mode = Partial<Parameters<TurnRuntime["createTurn"]>[0]>;
+    const LOCKED: Array<[string, Mode]> = [
+        ["channel run", { sessionId: "s1", config: { humanAvailable: true, autoPermission: true, channel: { readOnlyMcpTools: [] } } }],
+        ["headless run (no session, no human)", { sessionId: null, config: { humanAvailable: false, autoPermission: true } }],
+        ["session run without a human", { sessionId: "s1", config: { humanAvailable: false, autoPermission: true } }],
+    ];
+    const OPEN: Array<[string, Mode]> = [
+        ["attended chat", { sessionId: "s1", config: { humanAvailable: true } }],
+        ["child of a desktop chat", { sessionId: null, config: { humanAvailable: false, autoPermission: true, sandbox: { exempt: true } } }],
+    ];
+
+    async function offeredTools(repo: InMemoryTurnRepo, turnId: string): Promise<string[]> {
+        const created = (await persisted(repo, turnId))[0] as Extract<TEvent, { type: "turn_created" }>;
+        return (created.agent.resolved as { tools: Array<{ toolId: string }> }).tools.map((t) => t.toolId);
+    }
+
+    for (const [label, mode] of LOCKED) {
+        it(`${label}: the persisted tool set has no builtin:executeCommand`, async () => {
+            const { runtime, repo } = makeRuntime({ agent: shellAgent, channelRunGuard: permissiveGuard });
+            const turnId = await newTurn(runtime, mode);
+            const offered = await offeredTools(repo, turnId);
+            expect(offered).not.toContain("builtin:executeCommand");
+            expect(offered).toContain("builtin:file-grep");
+        });
+    }
+
+    for (const [label, mode] of OPEN) {
+        it(`${label}: builtin:executeCommand stays offered`, async () => {
+            const { runtime, repo } = makeRuntime({ agent: shellAgent, channelRunGuard: permissiveGuard });
+            const turnId = await newTurn(runtime, mode);
+            expect(await offeredTools(repo, turnId)).toEqual(["builtin:executeCommand", "builtin:file-grep", "tool.echo"]);
+        });
+    }
+
+    it("an MCP tool that happens to be named executeCommand stays in a locked run", async () => {
+        const mcpShell = { ...builtin("executeCommand"), toolId: "mcp:some-server:executeCommand" };
+        const { runtime, repo } = makeRuntime({ agent: { ...defaultAgent, tools: [mcpShell, echoDescriptor] }, channelRunGuard: permissiveGuard });
+        const turnId = await newTurn(runtime, { sessionId: null, config: { humanAvailable: false, autoPermission: true } });
+        expect(await offeredTools(repo, turnId)).toEqual(["mcp:some-server:executeCommand", "tool.echo"]);
+    });
+
+    async function contextFor(mode: Mode): Promise<ToolExecutionContext> {
+        const contexts: ToolExecutionContext[] = [];
+        const recordingEcho = syncTool(echoDescriptor, async (_input, ctx) => {
+            contexts.push(ctx);
+            return { output: "ok", isError: false };
+        });
+        const { runtime } = makeRuntime({
+            tools: [recordingEcho, ...defaultTools.slice(1)],
+            channelRunGuard: permissiveGuard,
+            models: [
+                respond(completedResp(assistantCalls(toolCallPart("E1", "echo")))),
+                respond(completedResp(assistantText("done"))),
+            ],
+        });
+        const turnId = await newTurn(runtime, mode);
+        await advanceAndSettle(runtime, turnId);
+        expect(contexts).toHaveLength(1);
+        return contexts[0];
+    }
+
+    for (const [label, mode] of LOCKED) {
+        it(`${label}: every tool call carries shellLocked: true`, async () => {
+            expect((await contextFor(mode)).shellLocked).toBe(true);
+        });
+    }
+
+    for (const [label, mode] of OPEN) {
+        it(`${label}: no shellLocked in the tool context`, async () => {
+            expect(await contextFor(mode)).not.toHaveProperty("shellLocked");
+        });
+    }
 });
