@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): ToolContext.channel / autorunContentForbidden / headlessSandbox, channel quarantine (Teil E); ToolContext.trustedMcp; protected paths need ToolContext.humanApproved (#330); ToolContext.organisation is handed to executeTool, which sets the handover's marke; ToolContext.humanAvailable (built-in browser lock); ToolContext.shellLocked, executeCommand and the coding agents (code_agent_run, launch-code-task) refused when shell-locked or sandboxed (shell lock); launch-code-task refused in every run.
+// Modified for VibeMind (Flissel/rowboat vibemind): ToolContext.channel / autorunContentForbidden / headlessSandbox, channel quarantine (Teil E); ToolContext.trustedMcp; protected paths need ToolContext.humanApproved (#330); ToolContext.organisation is handed to executeTool, which sets the handover's marke; ToolContext.humanAvailable (built-in browser lock, refused in execTool unless humanAvailable === true); ToolContext.shellLocked, executeCommand and the coding agents (code_agent_run, launch-code-task) refused when shell-locked or sandboxed (shell lock); launch-code-task refused in every run.
 import { ToolAttachment } from "@x/shared/dist/agent.js";
 import type { VertrauterMcpAufruf } from "@x/shared/dist/vertraute-mcp-werkzeuge.js";
 import { RunEvent } from "@x/shared/dist/runs.js";
@@ -15,6 +15,7 @@ import {
     lockedInShellLockedTurn,
     shellLockedMessage,
 } from "../turns/shell-lock.js";
+import { BROWSER_NEEDS_HUMAN_MESSAGE, HUMAN_PRESENT_ONLY_BUILTINS } from "../turns/human-present-tools.js";
 
 /**
  * Context passed to every tool execution, providing abort signal and run metadata.
@@ -72,6 +73,8 @@ export interface ToolContext {
     // config.humanAvailable, set by the turns runtime for every tool call.
     // Unset (legacy runs) means unknown; only an explicit false counts as
     // "no human present" — todo-add then starts delegated runs unattended.
+    // For the built-in browser (browser-control, load-browser-skill) only an
+    // explicit true counts: unset or false, execTool refuses it.
     humanAvailable?: boolean;
     // Modified for VibeMind (Flissel/rowboat vibemind): true for every tool
     // call of a run that must not use the shell (runtime/turns/shell-lock.ts:
@@ -108,6 +111,13 @@ export async function execTool(agentTool: z.infer<typeof ToolAttachment>, input:
             const builtinTool = BuiltinTools[agentTool.name];
             if (!builtinTool || !builtinTool.execute) {
                 throw new Error(`Unsupported builtin tool: ${agentTool.name}`);
+            }
+            // Built-in browser lock (runtime/turns/human-present-tools.ts):
+            // only an explicitly attended run drives it. No ctx, an unset
+            // humanAvailable (legacy engine) or false: refused. An MCP tool
+            // with the same name is not this branch.
+            if (HUMAN_PRESENT_ONLY_BUILTINS.has(agentTool.name) && ctx?.humanAvailable !== true) {
+                return { error: BROWSER_NEEDS_HUMAN_MESSAGE };
             }
             if (ctx?.headlessSandbox) {
                 const refused = await sandboxChecker().toolError(agentTool.name, input, ctx.headlessSandbox);

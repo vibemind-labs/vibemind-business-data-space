@@ -72,11 +72,8 @@ import type { ITurnRepo } from "./repo.js";
 import { HotStream } from "./stream.js";
 import type { IToolRegistry, RuntimeTool, SyncRuntimeTool } from "./tool-registry.js";
 import { CHANNEL_RUN_INSTRUCTIONS, ChannelRunGuard, type IChannelRunGuard } from "./channel-run-guard.js";
-import { offeredWithoutHuman } from "./human-present-tools.js";
+import { BROWSER_NEEDS_HUMAN_MESSAGE, offeredWithoutHuman } from "./human-present-tools.js";
 import { offeredInAnyTurn, offeredInShellLockedTurn, shellLockedMessage, shellLockedTurn } from "./shell-lock.js";
-
-const BROWSER_NEEDS_HUMAN_MESSAGE =
-    "The built-in browser is only available when a human is present.";
 
 type TEvent = z.infer<typeof TurnEvent>;
 
