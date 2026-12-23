@@ -1,11 +1,12 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): executeMcpTool forwards ToolContext.trustedMcp to executeTool; addMcpServer writes a stdio entry only with ToolContext.humanApproved (#330 Task 17).
+// Modified for VibeMind (Flissel/rowboat vibemind): executeMcpTool forwards ToolContext.trustedMcp to executeTool; addMcpServer writes a stdio entry only with ToolContext.humanApproved (#330 Task 17); entries and error texts reach the model only with secret values hidden, and hidden placeholders are never written back (mcp/verdeckt.ts).
 // Builtin tools: mcp domain. Entries moved VERBATIM from the historical
 // monolith — the merge order in ../builtin-tools.ts preserves the original
 // catalog key order (provider-payload bytes; see the key-order test there).
 
 import { z } from "zod";
 import type { ToolContext } from "../exec-tool.js";
-import { executeTool, listServers, listTools } from "../../../mcp/mcp.js";
+import { executeTool, fehlertextOhneGeheimes, listServers, listTools } from "../../../mcp/mcp.js";
+import { enthaeltVerdecktes } from "../../../mcp/verdeckt.js";
 import container from "../../../di/container.js";
 import { IMcpConfigRepo } from "../../../mcp/repo.js";
 import { approveStdioEntry } from "../../../mcp/stdio-approvals.js";
@@ -36,6 +37,16 @@ export const mcpTools: z.infer<typeof BuiltinToolsSchema> = {
                     };
                 }
                 const definition = validationResult.data;
+
+                // VibeMind: listMcpServers shows secret values as "[hidden]".
+                // Writing such a definition back would replace the real
+                // secret with the placeholder, so nothing is written.
+                if (enthaeltVerdecktes(definition)) {
+                    return {
+                        success: false,
+                        error: 'This definition contains "[hidden]" placeholders from listMcpServers. Hidden values cannot be written back: saving them would replace the real secret. Ask the human to enter the value or to change the server in Settings.',
+                    };
+                }
 
                 // VibeMind (ticket #330, Task 17): a stdio entry starts a
                 // process, so it is written (and approved to start) only when
@@ -70,19 +81,20 @@ export const mcpTools: z.infer<typeof BuiltinToolsSchema> = {
 
     listMcpServers: {
         permission: "none",
-        description: 'List all available MCP servers from the configuration',
+        description: 'List all available MCP servers from the configuration. Secret values (header values, env values, command arguments and everything in a URL after the host) are shown as "[hidden]" and cannot be read with any tool.',
         inputSchema: z.object({}),
         execute: async () => {
             try {
                 const result = await listServers();
-                
+
                 return {
                     result,
                     count: Object.keys(result.mcpServers).length,
                 };
             } catch (error) {
+                const text = await fehlertextOhneGeheimes("", error instanceof Error ? error.message : 'Unknown error');
                 return {
-                    error: `Failed to list MCP servers: ${error instanceof Error ? error.message : 'Unknown error'}`,
+                    error: `Failed to list MCP servers: ${text}`,
                 };
             }
         },
@@ -104,8 +116,9 @@ export const mcpTools: z.infer<typeof BuiltinToolsSchema> = {
                     count: result.tools.length,
                 };
             } catch (error) {
+                const text = await fehlertextOhneGeheimes(serverName, error instanceof Error ? error.message : 'Unknown error');
                 return {
-                    error: `Failed to list MCP tools: ${error instanceof Error ? error.message : 'Unknown error'}`,
+                    error: `Failed to list MCP tools: ${text}`,
                 };
             }
         },
@@ -137,9 +150,10 @@ export const mcpTools: z.infer<typeof BuiltinToolsSchema> = {
                     message: `Successfully executed tool '${toolName}' from server '${serverName}'`,
                 };
             } catch (error) {
+                const text = await fehlertextOhneGeheimes(serverName, error instanceof Error ? error.message : 'Unknown error');
                 return {
                     success: false,
-                    error: `Failed to execute MCP tool: ${error instanceof Error ? error.message : 'Unknown error'}`,
+                    error: `Failed to execute MCP tool: ${text}`,
                     hint: 'Use listMcpTools to verify the tool exists and check its schema. Ensure all required parameters are provided in the arguments field.',
                 };
             }

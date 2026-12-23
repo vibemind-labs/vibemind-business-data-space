@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): effectiveServerUrl and the trusted-call check in executeTool (vertraute-mcp-werkzeuge.ts); stdio spawn gate (stdio-approvals.ts, #330 Task 17).
+// Modified for VibeMind (Flissel/rowboat vibemind): effectiveServerUrl and the trusted-call check in executeTool (vertraute-mcp-werkzeuge.ts); stdio spawn gate (stdio-approvals.ts, #330 Task 17); listServers and error texts show entries only with secret values hidden (verdeckt.ts).
 import container from "../di/container.js";
 import { Client } from "@modelcontextprotocol/sdk/client";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
@@ -20,6 +20,7 @@ import {
 } from "@x/shared/dist/vertraute-mcp-werkzeuge.js";
 import { spacesMcpServers } from "../spaces/orgs.js";
 import { isStdioEntryApproved } from "./stdio-approvals.js";
+import { geheimeWerte, verdeckeEintrag, verdeckeText } from "./verdeckt.js";
 
 type mcpState = {
     state: z.infer<typeof connectionState>,
@@ -147,10 +148,13 @@ async function getClient(
         };
         return client;
     } catch (error) {
+        // The stored text is hidden with the values of the entry it failed
+        // with: listServers hides again with the current entry, which may
+        // differ by then (token rotated, mcp.json edited).
         clients[serverName] = {
             state: "error",
             client: null,
-            error: error instanceof Error ? error.message : "Unknown error",
+            error: verdeckeText(error instanceof Error ? error.message : "Unknown error", geheimeWerte(config)),
         };
         transport?.close();
         throw error;
@@ -181,6 +185,10 @@ export async function forceCloseAllMcpClients(): Promise<void> {
     }
 }
 
+/**
+ * Every entry with its secret values hidden (verdeckt.ts): this list reaches
+ * models (listMcpServers). Connections keep using the real entries.
+ */
 export async function listServers(): Promise<z.infer<typeof McpServerList>> {
     const mcpServers = await effectiveServers();
     const result: z.infer<typeof McpServerList> = {
@@ -188,13 +196,34 @@ export async function listServers(): Promise<z.infer<typeof McpServerList>> {
     };
     for (const [serverName, config] of Object.entries(mcpServers)) {
         const state = clients[serverName];
+        const error = state ? state.error : null;
         result.mcpServers[serverName] = {
-            config,
+            config: verdeckeEintrag(config),
             state: state ? state.state : "disconnected",
-            error: state ? state.error : null,
+            error: error === null ? null : verdeckeText(error, geheimeWerte(config)),
         };
     }
     return result;
+}
+
+const KONFIG_UNLESBAR = "The MCP configuration could not be read.";
+
+/**
+ * text with the secret values of serverName's effective entry removed. No
+ * entry: text unchanged. Unreadable configuration: a fixed text (a JSON
+ * error can quote a piece of the file). Never throws.
+ */
+export async function fehlertextOhneGeheimes(serverName: string, text: string): Promise<string> {
+    try {
+        const mcpServers = await effectiveServers();
+        if (!Object.prototype.hasOwnProperty.call(mcpServers, serverName)) {
+            return text;
+        }
+        const config = mcpServers[serverName];
+        return config ? verdeckeText(text, geheimeWerte(config)) : text;
+    } catch {
+        return KONFIG_UNLESBAR;
+    }
 }
 
 export async function listTools(serverName: string, cursor?: string): Promise<z.infer<typeof ListToolsResponse>> {
