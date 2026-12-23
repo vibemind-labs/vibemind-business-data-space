@@ -4051,13 +4051,15 @@ describe("built-in browser in turns without a human (VibeMind)", () => {
         expect(models.requests[0].tools.map((t) => t.name)).toEqual(offered);
     });
 
-    it("the same agent with a human keeps both browser tools", async () => {
+    it("the same agent with a human keeps both browser tools (launch-code-task is never offered)", async () => {
         const { runtime, repo } = makeRuntime({ agent: backgroundAgent() });
         const turnId = await newTurn(runtime, {
             agent: { agentId: "background-task-agent" },
             config: { humanAvailable: true },
         });
-        expect(await offeredTools(repo, turnId)).toEqual(backgroundToolNames());
+        expect(await offeredTools(repo, turnId)).toEqual(
+            backgroundToolNames().filter((name) => name !== "launch-code-task"),
+        );
     });
 
     it("a channel turn without a human still does not offer them (both filters apply)", async () => {
@@ -4545,6 +4547,7 @@ describe("coding agents in turns without a human (VibeMind shell lock)", () => {
         execution: "sync",
         requiresHuman: false,
     });
+    const shell = builtin("executeCommand");
     const codeAgent = builtin("code_agent_run");
     const launchTask = builtin("launch-code-task");
     const fileGrep = builtin("file-grep");
@@ -4552,7 +4555,7 @@ describe("coding agents in turns without a human (VibeMind shell lock)", () => {
 
     const codingAgent: z.infer<typeof ResolvedAgent> = {
         ...defaultAgent,
-        tools: [codeAgent, launchTask, fileGrep, echoDescriptor],
+        tools: [shell, codeAgent, launchTask, fileGrep, echoDescriptor],
     };
 
     const permissiveGuard: IChannelRunGuard = {
@@ -4601,29 +4604,36 @@ describe("coding agents in turns without a human (VibeMind shell lock)", () => {
         expect(await offeredTools(repo, turnId)).toEqual(["builtin:file-grep", "tool.echo"]);
     });
 
+    // Round 1: launch-code-task is switched off in every turn (the session it
+    // starts never has a human); executeCommand and code_agent_run stay.
     for (const [label, mode] of OPEN) {
-        it(`${label}: both coding agents stay offered`, async () => {
+        it(`${label}: executeCommand and code_agent_run stay offered, launch-code-task does not`, async () => {
             const { runtime, repo } = makeRuntime({ agent: codingAgent });
             const turnId = await newTurn(runtime, mode);
             expect(await offeredTools(repo, turnId)).toEqual([
+                "builtin:executeCommand",
                 "builtin:code_agent_run",
-                "builtin:launch-code-task",
                 "builtin:file-grep",
                 "tool.echo",
             ]);
         });
     }
 
-    it("MCP tools that happen to carry the same names stay in a locked run", async () => {
-        const mcp = CODING_AGENTS.map((d) => ({ ...d, toolId: `mcp:some-server:${d.name}` }));
-        const { runtime, repo } = makeRuntime({ agent: { ...defaultAgent, tools: [...mcp, echoDescriptor] }, channelRunGuard: permissiveGuard });
-        const turnId = await newTurn(runtime, { sessionId: null, config: { humanAvailable: false, autoPermission: true } });
-        expect(await offeredTools(repo, turnId)).toEqual([
-            "mcp:some-server:code_agent_run",
-            "mcp:some-server:launch-code-task",
-            "tool.echo",
-        ]);
-    });
+    for (const [label, mode] of [
+        ["a locked run", { sessionId: null, config: { humanAvailable: false, autoPermission: true } }],
+        ["an attended chat", { sessionId: "s1", config: { humanAvailable: true } }],
+    ] as Array<[string, Mode]>) {
+        it(`MCP tools that happen to carry the same names stay in ${label}`, async () => {
+            const mcp = CODING_AGENTS.map((d) => ({ ...d, toolId: `mcp:some-server:${d.name}` }));
+            const { runtime, repo } = makeRuntime({ agent: { ...defaultAgent, tools: [...mcp, echoDescriptor] }, channelRunGuard: permissiveGuard });
+            const turnId = await newTurn(runtime, mode);
+            expect(await offeredTools(repo, turnId)).toEqual([
+                "mcp:some-server:code_agent_run",
+                "mcp:some-server:launch-code-task",
+                "tool.echo",
+            ]);
+        });
+    }
 
     describe("skill additions mid-turn", () => {
         const fileRead = builtin("file-readText");
@@ -4664,9 +4674,10 @@ describe("coding agents in turns without a human (VibeMind shell lock)", () => {
             });
         }
 
+        // Round 1: launch-code-task is never added, not even with a human.
         for (const [label, mode] of OPEN) {
-            it(`${label}: both coding agents are added`, async () => {
-                expect(await extendedNames(mode)).toEqual(["code_agent_run", "launch-code-task", "file-readText"]);
+            it(`${label}: code_agent_run is added, launch-code-task is not`, async () => {
+                expect(await extendedNames(mode)).toEqual(["code_agent_run", "file-readText"]);
             });
         }
     });
@@ -4783,6 +4794,10 @@ describe("coding agents in turns without a human (VibeMind shell lock)", () => {
                 expect(executed).toEqual([]);
             });
 
+            // Round 1: launch-code-task is refused in every run by execTool
+            // (shell-lock.runtime.test.ts, real chain); the runtime refusal
+            // stays limited to locked runs. Only code_agent_run still runs.
+            if (descriptor !== codeAgent) continue;
             for (const [label, mode] of [
                 ["attended code session", { sessionId: "s1", analytics: { useCase: "code_session" }, config: { humanAvailable: true } }],
                 ["child of a desktop chat", { sessionId: null, config: { humanAvailable: false, sandbox: { exempt: true } } }],
@@ -4799,6 +4814,55 @@ describe("coding agents in turns without a human (VibeMind shell lock)", () => {
                     expect(executed).toEqual([descriptor.name]);
                 });
             }
+        }
+
+        // Round 1: the refusal text follows the toolId (which decides the
+        // lock), not the descriptor's name.
+        for (const [label, renamed, expected] of [
+            ["builtin:executeCommand named \"run\"", { ...shell, name: "run" }, /Shell commands are not available in runs without a human/],
+            ["builtin:code_agent_run named \"executeCommand\"", { ...codeAgent, name: "executeCommand" }, LOCKED_MESSAGE],
+        ] as Array<[string, z.infer<typeof ToolDescriptor>, RegExp]>) {
+            it(`a renamed descriptor (${label}) gets the text of its toolId`, async () => {
+                const executed: string[] = [];
+                const repo = new InMemoryTurnRepo();
+                repo.seed([
+                    {
+                        type: "turn_created",
+                        schemaVersion: 1,
+                        turnId: SEED_ID,
+                        ts: TS,
+                        sessionId: "s1",
+                        agent: {
+                            requested: { agentId: "copilot" },
+                            resolved: { ...defaultAgent, tools: [renamed, echoDescriptor] },
+                        },
+                        context: [],
+                        input: user("hello"),
+                        config: { autoPermission: true, maxModelCalls: 20, humanAvailable: false },
+                    } as z.infer<typeof TurnEvent>,
+                ]);
+                const { runtime } = makeRuntime({
+                    repo,
+                    channelRunGuard: permissiveGuard,
+                    tools: [
+                        syncTool(renamed, async () => {
+                            executed.push(renamed.name);
+                            return { output: "ran", isError: false };
+                        }),
+                        defaultTools[0],
+                    ],
+                    models: [
+                        respond(completedResp(assistantCalls(toolCallPart("R", renamed.name, {})))),
+                        respond(completedResp(assistantText("done"))),
+                    ],
+                });
+                const { outcome } = await advanceAndSettle(runtime, SEED_ID);
+                expect(outcome?.status).toBe("completed");
+                const refusal = (await persisted(repo, SEED_ID)).find((e) => e.type === "tool_result" && e.toolCallId === "R");
+                expect(refusal).toMatchObject({ source: "runtime", result: { isError: true } });
+                expect(JSON.stringify(refusal)).toMatch(expected);
+                expect(executed).toEqual([]);
+            });
         }
     });
 });

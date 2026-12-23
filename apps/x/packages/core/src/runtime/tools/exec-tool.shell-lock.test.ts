@@ -1,6 +1,6 @@
 // Modified for VibeMind (Flissel/rowboat vibemind): new test module — execTool
 // never runs executeCommand, code_agent_run or launch-code-task in a run
-// without a human (shell lock).
+// without a human (shell lock), and never runs launch-code-task at all.
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -147,15 +147,30 @@ describe("execTool shell lock: coding agents", () => {
             });
         }
 
-        it(`${name}, neither set: execute is reached`, async () => {
-            const result = (await execTool({ type: "builtin", name }, INPUTS[name], ctx())) as { error?: string };
-            expect(result.error).toBeUndefined();
-            expect(reached).toEqual([name]);
-        });
+    }
 
-        it(`${name}, shellLocked: false is not a lock`, async () => {
-            await execTool({ type: "builtin", name }, INPUTS[name], ctx({ shellLocked: false }));
-            expect(reached).toEqual([name]);
+    it("code_agent_run, neither set: execute is reached", async () => {
+        const result = (await execTool({ type: "builtin", name: "code_agent_run" }, INPUTS.code_agent_run, ctx())) as { error?: string };
+        expect(result.error).toBeUndefined();
+        expect(reached).toEqual(["code_agent_run"]);
+    });
+
+    it("code_agent_run, shellLocked: false is not a lock", async () => {
+        await execTool({ type: "builtin", name: "code_agent_run" }, INPUTS.code_agent_run, ctx({ shellLocked: false }));
+        expect(reached).toEqual(["code_agent_run"]);
+    });
+
+    // launch-code-task is switched off in every run (its session never has a
+    // human): refused without any lock and even without a ctx.
+    for (const [label, context] of [
+        ["ctx without any lock", ctx()],
+        ["shellLocked: false", ctx({ shellLocked: false })],
+        ["no ctx at all", undefined],
+    ] as const) {
+        it(`launch-code-task, ${label}: refused, execute never called`, async () => {
+            const result = (await execTool({ type: "builtin", name: "launch-code-task" }, INPUTS["launch-code-task"], context)) as { error?: string };
+            expect(result.error).toMatch(/launch-code-task is switched off/);
+            expect(reached).toEqual([]);
         });
     }
 });

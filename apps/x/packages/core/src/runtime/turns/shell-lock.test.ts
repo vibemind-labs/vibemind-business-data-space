@@ -1,12 +1,15 @@
 // Modified for VibeMind (Flissel/rowboat vibemind): new test module — the
 // built-in shell (executeCommand) and the coding agents (code_agent_run,
 // launch-code-task) only in runs with a human or in children of a desktop
-// chat.
+// chat; launch-code-task in no run at all.
 import { describe, expect, it } from "vitest";
 import {
     CODING_AGENT_LOCKED_MESSAGE,
+    LAUNCH_CODE_TASK_DISABLED_MESSAGE,
     SHELL_LOCKED_MESSAGE,
+    disabledInEveryTurn,
     lockedInShellLockedTurn,
+    offeredInAnyTurn,
     offeredInShellLockedTurn,
     shellLockedMessage,
     shellLockedTurn,
@@ -64,21 +67,57 @@ describe("lockedInShellLockedTurn (execTool, by builtin name)", () => {
     });
 });
 
-describe("shellLockedMessage", () => {
-    it("executeCommand keeps the shell text", () => {
-        expect(shellLockedMessage("executeCommand")).toBe(SHELL_LOCKED_MESSAGE);
+describe("shellLockedMessage (by toolId)", () => {
+    it("builtin:executeCommand keeps the shell text", () => {
+        expect(shellLockedMessage("builtin:executeCommand")).toBe(SHELL_LOCKED_MESSAGE);
         expect(SHELL_LOCKED_MESSAGE).toMatch(/Shell commands are not available in runs without a human/);
     });
 
     for (const name of ["code_agent_run", "launch-code-task"]) {
-        it(`${name} gets the coding-agent text`, () => {
-            expect(shellLockedMessage(name)).toBe(CODING_AGENT_LOCKED_MESSAGE);
+        it(`builtin:${name} gets the coding-agent text`, () => {
+            expect(shellLockedMessage(`builtin:${name}`)).toBe(CODING_AGENT_LOCKED_MESSAGE);
         });
     }
+
+    it("a bare tool name is not a toolId: never the shell text", () => {
+        expect(shellLockedMessage("executeCommand")).toBe(CODING_AGENT_LOCKED_MESSAGE);
+    });
 
     it("the coding-agent text says it is unavailable without a human and to report to a human", () => {
         expect(CODING_AGENT_LOCKED_MESSAGE).toMatch(/Coding agents are not available in runs without a human/);
         expect(CODING_AGENT_LOCKED_MESSAGE).toMatch(/human/);
         expect(CODING_AGENT_LOCKED_MESSAGE).toMatch(/report/i);
+    });
+});
+
+// launch-code-task starts a coding agent in a session nobody attends, so it is
+// switched off in every turn, attended or not.
+describe("offeredInAnyTurn / disabledInEveryTurn (launch-code-task)", () => {
+    it("withholds the built-in launch-code-task", () => {
+        expect(offeredInAnyTurn({ toolId: "builtin:launch-code-task", name: "launch-code-task" })).toBe(false);
+    });
+
+    it("an MCP tool named launch-code-task stays", () => {
+        expect(offeredInAnyTurn({ toolId: "mcp:some-server:launch-code-task", name: "launch-code-task" })).toBe(true);
+    });
+
+    it("code_agent_run, executeCommand and other builtins stay", () => {
+        for (const name of ["code_agent_run", "executeCommand", "file-grep"]) {
+            expect(offeredInAnyTurn({ toolId: `builtin:${name}`, name }), name).toBe(true);
+        }
+    });
+
+    it("execTool sees launch-code-task as disabled, nothing else", () => {
+        expect(disabledInEveryTurn("launch-code-task")).toBe(true);
+        for (const name of ["code_agent_run", "executeCommand", "file-grep", "builtin:launch-code-task"]) {
+            expect(disabledInEveryTurn(name), name).toBe(false);
+        }
+    });
+
+    it("its text says it is switched off and to report the work to a human", () => {
+        expect(LAUNCH_CODE_TASK_DISABLED_MESSAGE).toMatch(/launch-code-task is switched off/);
+        expect(LAUNCH_CODE_TASK_DISABLED_MESSAGE).toMatch(/no human/);
+        expect(LAUNCH_CODE_TASK_DISABLED_MESSAGE).toMatch(/report/i);
+        expect(LAUNCH_CODE_TASK_DISABLED_MESSAGE).toMatch(/code session/i);
     });
 });

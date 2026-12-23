@@ -6,7 +6,7 @@
 // marks the execution humanApproved. Turns without a human are never offered
 // (and never execute) the built-in browser (human-present-tools), nor the
 // built-in shell and coding agents unless they are a desktop chat's child
-// (shell-lock).
+// (shell-lock); no turn is offered launch-code-task.
 import { z } from "zod";
 import type { TurnAnalytics } from "@x/shared/dist/analytics.js";
 import {
@@ -72,7 +72,7 @@ import { HotStream } from "./stream.js";
 import type { IToolRegistry, RuntimeTool, SyncRuntimeTool } from "./tool-registry.js";
 import { CHANNEL_RUN_INSTRUCTIONS, ChannelRunGuard, type IChannelRunGuard } from "./channel-run-guard.js";
 import { offeredWithoutHuman } from "./human-present-tools.js";
-import { offeredInShellLockedTurn, shellLockedMessage, shellLockedTurn } from "./shell-lock.js";
+import { offeredInAnyTurn, offeredInShellLockedTurn, shellLockedMessage, shellLockedTurn } from "./shell-lock.js";
 
 const BROWSER_NEEDS_HUMAN_MESSAGE =
     "The built-in browser is only available when a human is present.";
@@ -187,6 +187,12 @@ export class TurnRuntime implements ITurnRuntime {
                 tools: resolved.tools.filter(offeredInShellLockedTurn),
             };
         }
+        // Builtins no turn gets (launch-code-task, shell-lock.ts), attended
+        // or not.
+        resolved = {
+            ...resolved,
+            tools: resolved.tools.filter(offeredInAnyTurn),
+        };
         const turnId = await this.idGenerator.next();
         // Inherit the heavy snapshot fields (system prompt + tools) when they
         // are byte-identical to the context predecessor's materialized
@@ -865,7 +871,7 @@ class TurnAdvance {
         // No invocation event: mirrors the unknown-tool branch.
         await this.append(
             runtimeResultEvent(this.turnId, this.now(), tc, {
-                output: shellLockedMessage(tool.descriptor.name),
+                output: shellLockedMessage(tool.descriptor.toolId),
                 isError: true,
             }),
         );
@@ -1377,6 +1383,9 @@ class TurnAdvance {
             }
             if (shellLocked && !offeredInShellLockedTurn(descriptor)) {
                 continue; // no built-in shell or coding agent in a shell-locked turn
+            }
+            if (!offeredInAnyTurn(descriptor)) {
+                continue; // launch-code-task: no turn gets it
             }
             try {
                 const tool = await this.resolveTool(descriptor);

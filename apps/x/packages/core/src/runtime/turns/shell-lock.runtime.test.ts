@@ -324,4 +324,22 @@ describe("shell lock through the real chain (stored tool set with a coding agent
             });
         }
     }
+
+    // Round 1: launch-code-task is switched off in every run. A run that is
+    // not locked lets the call through to execTool, which refuses it.
+    const OPEN: Array<[string, Mode]> = [
+        ["attended chat", { sessionId: "s1", useCase: "copilot_chat", config: { humanAvailable: true } }],
+        ["child of a desktop chat", { sessionId: null, useCase: "copilot_chat", config: { humanAvailable: false, sandbox: { exempt: true } } }],
+    ];
+    for (const [label, mode] of OPEN) {
+        it(`launch-code-task, ${label}: refused by execTool, never executed`, async () => {
+            const { runtime, repo } = agentRun(mode, "launch-code-task");
+            const outcome = await settle(runtime.advanceTurn(SEED_ID));
+            expect(outcome.status).toBe("completed");
+            const result = resultFor(await repo.read(SEED_ID), "C");
+            expect(result).toMatchObject({ result: { isError: true } });
+            expect(JSON.stringify(result)).toMatch(/launch-code-task is switched off/);
+            expect(reached).toEqual([]);
+        });
+    }
 });

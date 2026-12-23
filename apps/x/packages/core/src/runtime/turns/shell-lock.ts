@@ -1,7 +1,7 @@
 // Modified for VibeMind (Flissel/rowboat vibemind): new module — the built-in
 // shell (executeCommand) and the built-in coding agents (code_agent_run,
 // launch-code-task) are offered and executed only in runs with a human or in
-// children of a desktop chat.
+// children of a desktop chat; launch-code-task in no run at all (below).
 //
 // A shell command cannot be checked reliably by its text (globs, variables,
 // env / printenv): the allow-list fast path and the protected-path check only
@@ -19,16 +19,28 @@
 // (a stored tool set that still holds one: refused) and by the tool execution
 // (ToolContext.shellLocked, refused in execTool). The legacy engine is locked
 // through its headlessSandbox (execTool refuses these builtins there too).
+//
+// launch-code-task is switched off in every run, attended or not: the code
+// session it starts always runs without a human (background-tasks/
+// code-sessions.ts), so its coding agent is locked there and the launch would
+// only leave a session, a worktree and a "running" row behind. It is never
+// offered (createTurn, skill additions) and execTool always refuses it.
 
-const SHELL_TOOL = "executeCommand";
+const SHELL_TOOL_ID = "builtin:executeCommand";
+const LAUNCH_CODE_TASK = "launch-code-task";
 
 // The locked builtins, recognised by their toolId like human-present-tools.ts
 // does — an MCP tool that happens to share a name is not the built-in one and
 // stays.
 const LOCKED_TOOL_IDS: ReadonlySet<string> = new Set([
-    `builtin:${SHELL_TOOL}`,
+    SHELL_TOOL_ID,
     "builtin:code_agent_run",
-    "builtin:launch-code-task",
+    `builtin:${LAUNCH_CODE_TASK}`,
+]);
+
+// The builtins no run gets, recognised the same way.
+const NEVER_OFFERED_TOOL_IDS: ReadonlySet<string> = new Set([
+    `builtin:${LAUNCH_CODE_TASK}`,
 ]);
 
 // The error both the runtime and execTool return for a refused shell call.
@@ -38,6 +50,10 @@ export const SHELL_LOCKED_MESSAGE =
 // The same for a refused coding agent (code_agent_run, launch-code-task).
 export const CODING_AGENT_LOCKED_MESSAGE =
     "Coding agents are not available in runs without a human. Do not try to do the coding work another way: report to a human what needs to be done and why (for example in the result of this run), so they can start it themselves.";
+
+// The error execTool returns for launch-code-task in any run.
+export const LAUNCH_CODE_TASK_DISABLED_MESSAGE =
+    "launch-code-task is switched off: it starts a coding agent in a code session with no human present. Do not try to do the coding work another way: report to a human what needs to be done and why (for example in the result of this run), so they can start it themselves in a code session.";
 
 export interface ShellLockInput {
     // The turn comes from a mobile channel (config.channel set).
@@ -71,7 +87,21 @@ export function lockedInShellLockedTurn(builtinName: string): boolean {
     return LOCKED_TOOL_IDS.has(`builtin:${builtinName}`);
 }
 
-// The refusal text for a locked builtin.
-export function shellLockedMessage(toolName: string): string {
-    return toolName === SHELL_TOOL ? SHELL_LOCKED_MESSAGE : CODING_AGENT_LOCKED_MESSAGE;
+// The refusal text for a locked builtin, chosen by its toolId (which decides
+// the lock), never by the descriptor's name.
+export function shellLockedMessage(toolId: string): string {
+    return toolId === SHELL_TOOL_ID ? SHELL_LOCKED_MESSAGE : CODING_AGENT_LOCKED_MESSAGE;
+}
+
+// False only for the builtins no run gets (launch-code-task), recognised by
+// their toolId; an MCP tool with the same name stays. Used by createTurn and
+// skill additions in every turn.
+export function offeredInAnyTurn(tool: { toolId: string; name: string }): boolean {
+    return !NEVER_OFFERED_TOOL_IDS.has(tool.toolId);
+}
+
+// The same set for execTool (by builtin name): refused in every run, with or
+// without a ctx.
+export function disabledInEveryTurn(builtinName: string): boolean {
+    return NEVER_OFFERED_TOOL_IDS.has(`builtin:${builtinName}`);
 }

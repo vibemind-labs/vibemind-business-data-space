@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): ToolContext.channel / autorunContentForbidden / headlessSandbox, channel quarantine (Teil E); ToolContext.trustedMcp; protected paths need ToolContext.humanApproved (#330); ToolContext.humanAvailable (built-in browser lock); ToolContext.shellLocked, executeCommand and the coding agents (code_agent_run, launch-code-task) refused when shell-locked or sandboxed (shell lock).
+// Modified for VibeMind (Flissel/rowboat vibemind): ToolContext.channel / autorunContentForbidden / headlessSandbox, channel quarantine (Teil E); ToolContext.trustedMcp; protected paths need ToolContext.humanApproved (#330); ToolContext.humanAvailable (built-in browser lock); ToolContext.shellLocked, executeCommand and the coding agents (code_agent_run, launch-code-task) refused when shell-locked or sandboxed (shell lock); launch-code-task refused in every run.
 import { ToolAttachment } from "@x/shared/dist/agent.js";
 import type { VertrauterMcpAufruf } from "@x/shared/dist/vertraute-mcp-werkzeuge.js";
 import { RunEvent } from "@x/shared/dist/runs.js";
@@ -9,7 +9,12 @@ import { IAbortRegistry } from "../turns/abort-registry.js";
 import { sandboxChecker, type HeadlessSandbox } from "./headless-sandbox.js";
 import { quarantineChecker, quarantineMode } from "./channel-quarantine.js";
 import { needsHumanForProtectedPath } from "./protected-paths.js";
-import { lockedInShellLockedTurn, shellLockedMessage } from "../turns/shell-lock.js";
+import {
+    LAUNCH_CODE_TASK_DISABLED_MESSAGE,
+    disabledInEveryTurn,
+    lockedInShellLockedTurn,
+    shellLockedMessage,
+} from "../turns/shell-lock.js";
 
 /**
  * Context passed to every tool execution, providing abort signal and run metadata.
@@ -117,7 +122,12 @@ export async function execTool(agentTool: z.infer<typeof ToolAttachment>, input:
             // legacy engine) never run a shell command or a coding agent
             // (code_agent_run, launch-code-task).
             if (lockedInShellLockedTurn(agentTool.name) && (ctx?.shellLocked === true || ctx?.headlessSandbox)) {
-                return { error: shellLockedMessage(agentTool.name) };
+                return { error: shellLockedMessage(`builtin:${agentTool.name}`) };
+            }
+            // launch-code-task is switched off in every run (its session never
+            // has a human), with or without a ctx.
+            if (disabledInEveryTurn(agentTool.name)) {
+                return { error: LAUNCH_CODE_TASK_DISABLED_MESSAGE };
             }
             return builtinTool.execute(input, ctx);
         }
