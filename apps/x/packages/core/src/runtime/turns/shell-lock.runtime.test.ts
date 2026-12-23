@@ -1,12 +1,13 @@
 // Modified for VibeMind (Flissel/rowboat vibemind): new test module — the shell
 // lock through the whole turn loop: real RealPermissionChecker, real
 // RealToolRegistry -> execTool -> executeCommand, a temp workspace. The command
-// executor itself is recorded, never spawned.
+// executor itself is recorded, never spawned; the coding agents' execute is a
+// spy.
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import type { JsonValue, ToolDescriptor, TurnEvent } from "@x/shared/dist/turns.js";
 import type { TurnExecution, TurnOutcome } from "./api.js";
@@ -52,6 +53,7 @@ const { TurnRepoContextResolver } = await import("./context-resolver.js");
 const { RealPermissionChecker } = await import("./bridges/real-permission-checker.js");
 const { RealToolRegistry } = await import("./bridges/real-tool-registry.js");
 const { resetSecurityAllowListCache } = await import("../../config/security.js");
+const { BuiltinTools } = await import("../tools/catalog.js");
 
 type TEvent = z.infer<typeof TurnEvent>;
 
@@ -227,4 +229,99 @@ describe("shell lock through the real chain (stored tool set with executeCommand
         expect(checker.seen).toEqual(["executeCommand"]);
         expect(executed).toEqual(["ls"]);
     });
+});
+
+// The coding agents through the same chain. Their execute is replaced by a
+// spy, so no coding agent, process or repository is ever touched.
+describe("shell lock through the real chain (stored tool set with a coding agent)", () => {
+    const CODING_AGENTS = ["code_agent_run", "launch-code-task"] as const;
+    const reached: string[] = [];
+
+    beforeEach(() => {
+        reached.length = 0;
+        for (const name of CODING_AGENTS) {
+            const tool = BuiltinTools[name];
+            if (!tool?.execute) throw new Error(`${name} has no execute`);
+            vi.spyOn(tool, "execute").mockImplementation(async () => {
+                reached.push(name);
+                return { success: true };
+            });
+        }
+    });
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function agentRun(mode: Mode, name: string) {
+        const descriptor: z.infer<typeof ToolDescriptor> = { ...shellDescriptor, toolId: `builtin:${name}`, name, description: name };
+        const checker = new SpyChecker();
+        const classifier = new SpyClassifier();
+        const repo = new InMemoryTurnRepo();
+        repo.seed([
+            {
+                type: "turn_created",
+                schemaVersion: 1,
+                turnId: SEED_ID,
+                ts: TS,
+                sessionId: mode.sessionId,
+                agent: {
+                    requested: { agentId: "copilot" },
+                    resolved: { agentId: "copilot", systemPrompt: "SYS", model: { provider: "fake", model: "m" }, tools: [descriptor] },
+                },
+                context: [],
+                input: { role: "user", content: "go" },
+                analytics: { useCase: mode.useCase },
+                config: { autoPermission: true, maxModelCalls: 20, ...mode.config },
+            } as TEvent,
+        ]);
+        const call = async function* (): AsyncGenerator<LlmStreamEvent, void, void> {
+            yield {
+                type: "completed",
+                message: {
+                    role: "assistant",
+                    content: [{ type: "tool-call" as const, toolCallId: "C", toolName: name, arguments: { prompt: "x" } }],
+                },
+                finishReason: "tool-calls",
+                usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+            };
+        };
+        const runtime = new TurnRuntime({
+            turnRepo: repo,
+            idGenerator: { next: async () => "2026-12-22T10-00-00Z-0000099-000" },
+            clock: { now: () => TS },
+            agentResolver: { resolve: async () => { throw new Error("not used"); } },
+            modelRegistry: new ScriptedModels([call, respondText("done")]),
+            toolRegistry: new RealToolRegistry(),
+            contextResolver: new TurnRepoContextResolver({ turnRepo: repo }),
+            permissionChecker: checker,
+            permissionClassifier: classifier,
+            lifecycleBus: { publish: () => undefined },
+            turnEventBus: { publish: () => undefined, subscribe: () => () => undefined, subscribeAll: () => () => undefined },
+            usageReporter: { reportModelUsage: () => undefined },
+        });
+        return { runtime, repo, checker, classifier };
+    }
+
+    const LOCKED: Array<[string, Mode]> = [
+        ["code session without a human", { sessionId: "s1", useCase: "code_session", config: { humanAvailable: false } }],
+        ["headless run", { sessionId: null, useCase: "knowledge_sync", config: { humanAvailable: false } }],
+    ];
+
+    for (const name of CODING_AGENTS) {
+        for (const [label, mode] of LOCKED) {
+            it(`${name}, ${label}: refused, never executed, checker and classifier never see it`, async () => {
+                const { runtime, repo, checker, classifier } = agentRun(mode, name);
+                const outcome = await settle(runtime.advanceTurn(SEED_ID));
+                expect(outcome.status).toBe("completed");
+                const log = await repo.read(SEED_ID);
+                const result = resultFor(log, "C");
+                expect(result).toMatchObject({ source: "runtime", result: { isError: true } });
+                expect(JSON.stringify(result)).toMatch(/Coding agents are not available in runs without a human/);
+                expect(log.some((e) => e.type === "tool_permission_required")).toBe(false);
+                expect(checker.seen).toEqual([]);
+                expect(classifier.batches).toEqual([]);
+                expect(reached).toEqual([]);
+            });
+        }
+    }
 });

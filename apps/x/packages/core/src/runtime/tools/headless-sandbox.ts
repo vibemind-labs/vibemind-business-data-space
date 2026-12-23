@@ -1,5 +1,5 @@
 // Modified for VibeMind (Flissel/rowboat vibemind): new module (Teil E, fix
-// round 3; shell lock noted below). Sandbox for runs no user is watching:
+// round 3; shell and coding-agent lock noted below). Sandbox for runs no user is watching:
 // headless turns (sessionId null — note tagging, curation, graph building,
 // live-note, inline-task, background-task, pre-built and scheduled agents),
 // legacy engine runs (app-initiated) and channel runs. Their input is untrusted
@@ -19,9 +19,10 @@
 // Enforced centrally in execTool for the file builtins and via a read
 // filter in file-grep / file-glob. Desktop user turns never carry a sandbox.
 // The shell is not confined here (its targets cannot be read from the
-// command text): execTool refuses executeCommand in every sandboxed run and
-// in every shell-locked run (runtime/turns/shell-lock.ts), and createTurn
-// does not offer it there.
+// command text), and neither are the coding agents, which bring a shell of
+// their own: execTool refuses executeCommand, code_agent_run and
+// launch-code-task in every sandboxed run and in every shell-locked run
+// (runtime/turns/shell-lock.ts), and createTurn does not offer them there.
 
 import fs from "node:fs/promises";
 import path from "node:path";

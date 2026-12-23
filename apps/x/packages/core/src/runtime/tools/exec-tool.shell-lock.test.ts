@@ -1,10 +1,11 @@
 // Modified for VibeMind (Flissel/rowboat vibemind): new test module — execTool
-// never runs executeCommand in a run without a human (shell lock).
+// never runs executeCommand, code_agent_run or launch-code-task in a run
+// without a human (shell lock).
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const root = fsSync.realpathSync(fsSync.mkdtempSync(path.join(os.tmpdir(), "exec-shell-lock-ws-")));
 process.env.ROWBOAT_WORKDIR = root;
@@ -32,6 +33,7 @@ vi.mock("../../application/lib/command-executor.js", async (importOriginal) => {
 vi.mock("../../slack/agent-slack-exec.js", () => ({ agentSlackShimEnv: () => ({}) }));
 
 const { execTool } = await import("./exec-tool.js");
+const { BuiltinTools } = await import("./catalog.js");
 const { EMPTY_SANDBOX } = await import("./headless-sandbox.js");
 const { InMemoryAbortRegistry } = await import("../turns/abort-registry.js");
 type Ctx = NonNullable<Parameters<typeof execTool>[2]>;
@@ -106,4 +108,54 @@ describe("execTool shell lock", () => {
         )) as { error?: string };
         expect(result.error).toBeUndefined();
     });
+});
+
+// The coding agents: their execute is replaced by a spy for the whole
+// describe, so no coding agent, process or repository is ever touched.
+describe("execTool shell lock: coding agents", () => {
+    const CODING_AGENTS = ["code_agent_run", "launch-code-task"] as const;
+    const INPUTS: Record<(typeof CODING_AGENTS)[number], Record<string, unknown>> = {
+        code_agent_run: { agent: "claude", prompt: "x" },
+        "launch-code-task": { taskSlug: "t", title: "x", prompt: "x" },
+    };
+
+    const reached: string[] = [];
+    beforeEach(() => {
+        reached.length = 0;
+        for (const name of CODING_AGENTS) {
+            const tool = BuiltinTools[name];
+            if (!tool?.execute) throw new Error(`${name} has no execute`);
+            vi.spyOn(tool, "execute").mockImplementation(async () => {
+                reached.push(name);
+                return { success: true };
+            });
+        }
+    });
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    for (const name of CODING_AGENTS) {
+        for (const [label, extra] of [
+            ["shellLocked: true", { shellLocked: true }],
+            ["headlessSandbox set (legacy engine, headless, channel)", { headlessSandbox: EMPTY_SANDBOX }],
+        ] as const) {
+            it(`${name}, ${label}: refused, execute never called`, async () => {
+                const result = (await execTool({ type: "builtin", name }, INPUTS[name], ctx(extra))) as { error?: string };
+                expect(result.error).toMatch(/Coding agents are not available in runs without a human/);
+                expect(reached).toEqual([]);
+            });
+        }
+
+        it(`${name}, neither set: execute is reached`, async () => {
+            const result = (await execTool({ type: "builtin", name }, INPUTS[name], ctx())) as { error?: string };
+            expect(result.error).toBeUndefined();
+            expect(reached).toEqual([name]);
+        });
+
+        it(`${name}, shellLocked: false is not a lock`, async () => {
+            await execTool({ type: "builtin", name }, INPUTS[name], ctx({ shellLocked: false }));
+            expect(reached).toEqual([name]);
+        });
+    }
 });

@@ -5,7 +5,8 @@
 // (protected paths, ticket #330) skip the classifier; only a human's allow
 // marks the execution humanApproved. Turns without a human are never offered
 // (and never execute) the built-in browser (human-present-tools), nor the
-// built-in shell unless they are a desktop chat's child (shell-lock).
+// built-in shell and coding agents unless they are a desktop chat's child
+// (shell-lock).
 import { z } from "zod";
 import type { TurnAnalytics } from "@x/shared/dist/analytics.js";
 import {
@@ -71,7 +72,7 @@ import { HotStream } from "./stream.js";
 import type { IToolRegistry, RuntimeTool, SyncRuntimeTool } from "./tool-registry.js";
 import { CHANNEL_RUN_INSTRUCTIONS, ChannelRunGuard, type IChannelRunGuard } from "./channel-run-guard.js";
 import { offeredWithoutHuman } from "./human-present-tools.js";
-import { SHELL_LOCKED_MESSAGE, offeredInShellLockedTurn, shellLockedTurn } from "./shell-lock.js";
+import { offeredInShellLockedTurn, shellLockedMessage, shellLockedTurn } from "./shell-lock.js";
 
 const BROWSER_NEEDS_HUMAN_MESSAGE =
     "The built-in browser is only available when a human is present.";
@@ -179,7 +180,8 @@ export class TurnRuntime implements ITurnRuntime {
             })
         ) {
             // No human and not a desktop chat's child (or a channel run): the
-            // built-in shell is never offered. Same place as the filters above.
+            // built-in shell and coding agents are never offered. Same place
+            // as the filters above.
             resolved = {
                 ...resolved,
                 tools: resolved.tools.filter(offeredInShellLockedTurn),
@@ -849,9 +851,10 @@ class TurnAdvance {
         });
     }
 
-    // The built-in shell never runs in a shell-locked turn: true when the
-    // call was refused (its error result is appended), false otherwise.
-    // Checked before the permission checker and the classifier see the call.
+    // The built-in shell and the built-in coding agents never run in a
+    // shell-locked turn: true when the call was refused (its error result is
+    // appended), false otherwise. Checked before the permission checker and
+    // the classifier see the call.
     private async refuseShellWhenLocked(
         tc: ToolCallState,
         tool: RuntimeTool,
@@ -862,7 +865,7 @@ class TurnAdvance {
         // No invocation event: mirrors the unknown-tool branch.
         await this.append(
             runtimeResultEvent(this.turnId, this.now(), tc, {
-                output: SHELL_LOCKED_MESSAGE,
+                output: shellLockedMessage(tool.descriptor.name),
                 isError: true,
             }),
         );
@@ -900,7 +903,8 @@ class TurnAdvance {
             if (await this.refuseBrowserWithoutHuman(tc, tool)) {
                 continue;
             }
-            // Same for the built-in shell in a shell-locked turn.
+            // Same for the built-in shell and coding agents in a
+            // shell-locked turn.
             if (await this.refuseShellWhenLocked(tc, tool)) {
                 continue;
             }
@@ -1255,8 +1259,9 @@ class TurnAdvance {
             // Runs no user watches are confined to the file sandbox.
             const sandboxed =
                 !!channel || (this.definition.sessionId === null && !desktopChild);
-            // VibeMind shell lock: execTool refuses executeCommand (last line
-            // behind the createTurn filter and refuseShellWhenLocked).
+            // VibeMind shell lock: execTool refuses executeCommand and the
+            // coding agents (last line behind the createTurn filter and
+            // refuseShellWhenLocked).
             const shellLocked = this.shellLocked();
             const trustedMcp = this.trustedMcpCalls.get(tc.toolCallId);
             // VibeMind #330: only a human's allow in the permission prompt
@@ -1371,7 +1376,7 @@ class TurnAdvance {
                 continue; // the built-in browser needs a human present
             }
             if (shellLocked && !offeredInShellLockedTurn(descriptor)) {
-                continue; // no built-in shell in a shell-locked turn
+                continue; // no built-in shell or coding agent in a shell-locked turn
             }
             try {
                 const tool = await this.resolveTool(descriptor);

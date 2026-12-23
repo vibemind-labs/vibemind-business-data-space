@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): ToolContext.channel / autorunContentForbidden / headlessSandbox, channel quarantine (Teil E); ToolContext.trustedMcp; protected paths need ToolContext.humanApproved (#330); ToolContext.humanAvailable (built-in browser lock); ToolContext.shellLocked, executeCommand refused when shell-locked or sandboxed (shell lock).
+// Modified for VibeMind (Flissel/rowboat vibemind): ToolContext.channel / autorunContentForbidden / headlessSandbox, channel quarantine (Teil E); ToolContext.trustedMcp; protected paths need ToolContext.humanApproved (#330); ToolContext.humanAvailable (built-in browser lock); ToolContext.shellLocked, executeCommand and the coding agents (code_agent_run, launch-code-task) refused when shell-locked or sandboxed (shell lock).
 import { ToolAttachment } from "@x/shared/dist/agent.js";
 import type { VertrauterMcpAufruf } from "@x/shared/dist/vertraute-mcp-werkzeuge.js";
 import { RunEvent } from "@x/shared/dist/runs.js";
@@ -9,7 +9,7 @@ import { IAbortRegistry } from "../turns/abort-registry.js";
 import { sandboxChecker, type HeadlessSandbox } from "./headless-sandbox.js";
 import { quarantineChecker, quarantineMode } from "./channel-quarantine.js";
 import { needsHumanForProtectedPath } from "./protected-paths.js";
-import { SHELL_LOCKED_MESSAGE } from "../turns/shell-lock.js";
+import { lockedInShellLockedTurn, shellLockedMessage } from "../turns/shell-lock.js";
 
 /**
  * Context passed to every tool execution, providing abort signal and run metadata.
@@ -65,7 +65,8 @@ export interface ToolContext {
     // Modified for VibeMind (Flissel/rowboat vibemind): true for every tool
     // call of a run that must not use the shell (runtime/turns/shell-lock.ts:
     // channel runs, runs without a human that are not a desktop chat's
-    // child). execTool then refuses executeCommand.
+    // child). execTool then refuses executeCommand and the coding agents
+    // (code_agent_run, launch-code-task).
     shellLocked?: boolean;
 }
 
@@ -113,9 +114,10 @@ export async function execTool(agentTool: z.infer<typeof ToolAttachment>, input:
             }
             // Shell lock (runtime/turns/shell-lock.ts): runs without a human
             // (shellLocked) and every sandboxed run (headless, channel,
-            // legacy engine) never run a shell command.
-            if (agentTool.name === "executeCommand" && (ctx?.shellLocked === true || ctx?.headlessSandbox)) {
-                return { error: SHELL_LOCKED_MESSAGE };
+            // legacy engine) never run a shell command or a coding agent
+            // (code_agent_run, launch-code-task).
+            if (lockedInShellLockedTurn(agentTool.name) && (ctx?.shellLocked === true || ctx?.headlessSandbox)) {
+                return { error: shellLockedMessage(agentTool.name) };
             }
             return builtinTool.execute(input, ctx);
         }

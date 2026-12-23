@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): ToolExecutionContext.channel (Teil E), .trustedMcp, .humanApproved (#330), .humanAvailable, .shellLocked (shell lock).
+// Modified for VibeMind (Flissel/rowboat vibemind): ToolExecutionContext.channel (Teil E), .trustedMcp, .humanApproved (#330), .humanAvailable, .shellLocked (shell and coding-agent lock).
 import type { z } from "zod";
 import type { VertrauterMcpAufruf } from "@x/shared/dist/vertraute-mcp-werkzeuge.js";
 import type {
@@ -36,7 +36,8 @@ export interface ToolExecutionContext {
     // VibeMind: the turn's config.humanAvailable, set for every tool call.
     humanAvailable?: boolean;
     // VibeMind shell lock: true for every tool call of a run that must not
-    // use the shell (shell-lock.ts); execTool then refuses executeCommand.
+    // use the shell (shell-lock.ts); execTool then refuses executeCommand and
+    // the coding agents (code_agent_run, launch-code-task).
     shellLocked?: boolean;
 }
 

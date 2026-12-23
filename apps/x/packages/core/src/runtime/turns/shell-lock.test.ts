@@ -1,8 +1,16 @@
 // Modified for VibeMind (Flissel/rowboat vibemind): new test module — the
-// built-in shell (executeCommand) only in runs with a human or in children of
-// a desktop chat.
+// built-in shell (executeCommand) and the coding agents (code_agent_run,
+// launch-code-task) only in runs with a human or in children of a desktop
+// chat.
 import { describe, expect, it } from "vitest";
-import { offeredInShellLockedTurn, shellLockedTurn } from "./shell-lock.js";
+import {
+    CODING_AGENT_LOCKED_MESSAGE,
+    SHELL_LOCKED_MESSAGE,
+    lockedInShellLockedTurn,
+    offeredInShellLockedTurn,
+    shellLockedMessage,
+    shellLockedTurn,
+} from "./shell-lock.js";
 
 describe("shellLockedTurn", () => {
     const cases: Array<[string, Parameters<typeof shellLockedTurn>[0], boolean]> = [
@@ -22,17 +30,55 @@ describe("shellLockedTurn", () => {
     }
 });
 
+const LOCKED_NAMES = ["executeCommand", "code_agent_run", "launch-code-task"];
+
 describe("offeredInShellLockedTurn", () => {
-    it("withholds the built-in executeCommand", () => {
-        expect(offeredInShellLockedTurn({ toolId: "builtin:executeCommand", name: "executeCommand" })).toBe(false);
-    });
+    for (const name of LOCKED_NAMES) {
+        it(`withholds the built-in ${name}`, () => {
+            expect(offeredInShellLockedTurn({ toolId: `builtin:${name}`, name })).toBe(false);
+        });
+
+        it(`an MCP tool named ${name} is not the built-in one and stays`, () => {
+            expect(offeredInShellLockedTurn({ toolId: `mcp:some-server:${name}`, name })).toBe(true);
+        });
+    }
 
     it("keeps every other builtin", () => {
-        expect(offeredInShellLockedTurn({ toolId: "builtin:file-grep", name: "file-grep" })).toBe(true);
-        expect(offeredInShellLockedTurn({ toolId: "builtin:code_agent_run", name: "code_agent_run" })).toBe(true);
+        for (const name of ["file-grep", "file-readText", "loadSkill", "file-list"]) {
+            expect(offeredInShellLockedTurn({ toolId: `builtin:${name}`, name }), name).toBe(true);
+        }
+    });
+});
+
+describe("lockedInShellLockedTurn (execTool, by builtin name)", () => {
+    for (const name of LOCKED_NAMES) {
+        it(`${name} is locked`, () => {
+            expect(lockedInShellLockedTurn(name)).toBe(true);
+        });
+    }
+
+    it("other builtins are not", () => {
+        for (const name of ["file-grep", "file-readText", "loadSkill", "builtin:executeCommand"]) {
+            expect(lockedInShellLockedTurn(name), name).toBe(false);
+        }
+    });
+});
+
+describe("shellLockedMessage", () => {
+    it("executeCommand keeps the shell text", () => {
+        expect(shellLockedMessage("executeCommand")).toBe(SHELL_LOCKED_MESSAGE);
+        expect(SHELL_LOCKED_MESSAGE).toMatch(/Shell commands are not available in runs without a human/);
     });
 
-    it("an MCP tool named executeCommand is not the built-in one and stays", () => {
-        expect(offeredInShellLockedTurn({ toolId: "mcp:some-server:executeCommand", name: "executeCommand" })).toBe(true);
+    for (const name of ["code_agent_run", "launch-code-task"]) {
+        it(`${name} gets the coding-agent text`, () => {
+            expect(shellLockedMessage(name)).toBe(CODING_AGENT_LOCKED_MESSAGE);
+        });
+    }
+
+    it("the coding-agent text says it is unavailable without a human and to report to a human", () => {
+        expect(CODING_AGENT_LOCKED_MESSAGE).toMatch(/Coding agents are not available in runs without a human/);
+        expect(CODING_AGENT_LOCKED_MESSAGE).toMatch(/human/);
+        expect(CODING_AGENT_LOCKED_MESSAGE).toMatch(/report/i);
     });
 });

@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): forwards ToolExecutionContext.channel to builtins (Teil E), .trustedMcp and .humanApproved (#330), .humanAvailable, .shellLocked (shell lock).
+// Modified for VibeMind (Flissel/rowboat vibemind): forwards ToolExecutionContext.channel to builtins (Teil E), .trustedMcp and .humanApproved (#330), .humanAvailable, .shellLocked (shell and coding-agent lock).
 import type { ChildProcess } from "child_process";
 import type { z } from "zod";
 import type { ToolAttachment } from "@x/shared/dist/agent.js";
@@ -197,7 +197,8 @@ export class RealToolRegistry implements IToolRegistry {
                             ...(typeof ctx.humanAvailable === "boolean"
                                 ? { humanAvailable: ctx.humanAvailable }
                                 : {}),
-                            // VibeMind shell lock: strictly true, nothing else.
+                            // VibeMind shell lock (shell and coding agents):
+                            // strictly true, nothing else.
                             ...(ctx.shellLocked === true
                                 ? { shellLocked: true }
                                 : {}),
