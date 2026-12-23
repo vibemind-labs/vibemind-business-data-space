@@ -116,7 +116,7 @@ describe("runSpawnedAgent", () => {
     it("children of a desktop chat are not sandboxed; children of headless runs are", async () => {
         const desktopParent = parentCreated();
         const created = desktopParent[0] as Extract<z.infer<typeof TurnEvent>, { type: "turn_created" }>;
-        desktopParent[0] = { ...created, sessionId: "s1" };
+        desktopParent[0] = { ...created, sessionId: "s1", config: { ...created.config, humanAvailable: true } };
         const desktop = fakeServices({ parentEvents: desktopParent });
         await runSpawnedAgent({ task: "t", instructions: "x" }, { parentTurnId: "parent-1", signal, services: desktop.services });
         expect(desktop.started[0].sandbox).toEqual({ exempt: true });
@@ -131,6 +131,28 @@ describe("runSpawnedAgent", () => {
         const fromChannel = fakeServices({ parentEvents: channelParent });
         await runSpawnedAgent({ task: "t", instructions: "x" }, { parentTurnId: "parent-1", signal, services: fromChannel.services });
         expect(fromChannel.started[0].sandbox).toBeUndefined();
+    });
+
+    // Modified for VibeMind (Flissel/rowboat vibemind): shell lock — only an
+    // attended session parent makes its child a desktop chat's child.
+    it("a session parent without a human (copilot_chat) starts a child without sandbox.exempt", async () => {
+        const childSandbox = async (sessionId: string | null, humanAvailable: boolean, exempt: boolean) => {
+            const events = parentCreated({ analytics: { useCase: "copilot_chat" } });
+            const created = events[0] as Extract<z.infer<typeof TurnEvent>, { type: "turn_created" }>;
+            events[0] = {
+                ...created,
+                sessionId,
+                config: { ...created.config, humanAvailable, ...(exempt ? { sandbox: { exempt: true } } : {}) },
+            };
+            const svc = fakeServices({ parentEvents: events });
+            await runSpawnedAgent({ task: "t", instructions: "x" }, { parentTurnId: "parent-1", signal, services: svc.services });
+            return svc.started[0].sandbox;
+        };
+        // Session parent: only with a human.
+        expect(await childSandbox("s1", false, false)).toBeUndefined();
+        expect(await childSandbox("s1", true, false)).toEqual({ exempt: true });
+        // Parent without a session that is itself a desktop chat's child: unchanged.
+        expect(await childSandbox(null, false, true)).toEqual({ exempt: true });
     });
 
     it("uses the configured subagent override when no explicit model is passed", async () => {

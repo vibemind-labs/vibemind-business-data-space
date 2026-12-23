@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): children of desktop chats are exempt from the headless sandbox (Teil E).
+// Modified for VibeMind (Flissel/rowboat vibemind): children of desktop chats are exempt from the headless sandbox (Teil E); a session parent counts only with a human (shell lock).
 import { z } from "zod";
 import type { TurnAnalytics } from "@x/shared/dist/analytics.js";
 import {
@@ -138,9 +138,12 @@ export async function runSpawnedAgent(
         parentModel = parentAgent.resolved.model;
         parentAnalytics = parent.definition.analytics ?? parentAnalytics;
         const pd = parent.definition;
+        // VibeMind shell lock: a session parent counts only with a human
+        // (a copilot_chat session run without one, e.g. a to-do run, does not).
         parentIsDesktopUser =
             !pd.config.channel &&
             ((pd.sessionId !== null &&
+                pd.config.humanAvailable === true &&
                 (pd.analytics?.useCase ?? "copilot_chat") === "copilot_chat") ||
                 (pd.sessionId === null && pd.config.sandbox?.exempt === true));
     } catch {

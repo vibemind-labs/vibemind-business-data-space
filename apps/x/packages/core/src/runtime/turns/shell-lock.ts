@@ -9,11 +9,17 @@
 // shell at all; it searches with the file builtins (file-grep, file-glob,
 // file-readText, file-list), which the headless sandbox confines.
 //
-// One rule, used by createTurn (not offered) and by the tool execution
+// One rule, used by createTurn (not offered), by skill additions mid-turn
+// (not added), by the runtime before any permission check (a stored tool set
+// that still holds it: refused) and by the tool execution
 // (ToolContext.shellLocked, refused in execTool). The legacy engine is locked
 // through its headlessSandbox (execTool refuses executeCommand there too).
 
 const SHELL_TOOL_ID = "builtin:executeCommand";
+
+// The error both the runtime and execTool return for a refused shell call.
+export const SHELL_LOCKED_MESSAGE =
+    "Shell commands are not available in runs without a human. Use the file tools instead: file-grep to search file contents, file-glob to find files by name, file-readText to read a file, file-list to list a folder.";
 
 export interface ShellLockInput {
     // The turn comes from a mobile channel (config.channel set).

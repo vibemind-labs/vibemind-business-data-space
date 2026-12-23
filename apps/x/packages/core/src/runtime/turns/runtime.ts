@@ -71,7 +71,7 @@ import { HotStream } from "./stream.js";
 import type { IToolRegistry, RuntimeTool, SyncRuntimeTool } from "./tool-registry.js";
 import { CHANNEL_RUN_INSTRUCTIONS, ChannelRunGuard, type IChannelRunGuard } from "./channel-run-guard.js";
 import { offeredWithoutHuman } from "./human-present-tools.js";
-import { offeredInShellLockedTurn, shellLockedTurn } from "./shell-lock.js";
+import { SHELL_LOCKED_MESSAGE, offeredInShellLockedTurn, shellLockedTurn } from "./shell-lock.js";
 
 const BROWSER_NEEDS_HUMAN_MESSAGE =
     "The built-in browser is only available when a human is present.";
@@ -838,6 +838,37 @@ class TurnAdvance {
         return true;
     }
 
+    // VibeMind shell lock: the one rule (shell-lock.ts) applied to this turn.
+    private shellLocked(): boolean {
+        const config = this.definition.config;
+        return shellLockedTurn({
+            channel: !!config.channel,
+            sessionId: this.definition.sessionId,
+            humanAvailable: config.humanAvailable,
+            sandboxExempt: config.sandbox?.exempt === true,
+        });
+    }
+
+    // The built-in shell never runs in a shell-locked turn: true when the
+    // call was refused (its error result is appended), false otherwise.
+    // Checked before the permission checker and the classifier see the call.
+    private async refuseShellWhenLocked(
+        tc: ToolCallState,
+        tool: RuntimeTool,
+    ): Promise<boolean> {
+        if (offeredInShellLockedTurn(tool.descriptor) || !this.shellLocked()) {
+            return false;
+        }
+        // No invocation event: mirrors the unknown-tool branch.
+        await this.append(
+            runtimeResultEvent(this.turnId, this.now(), tc, {
+                output: SHELL_LOCKED_MESSAGE,
+                isError: true,
+            }),
+        );
+        return true;
+    }
+
     // §9/§10: for freshly extracted tool calls — unknown tools and
     // human-dependent tools settle immediately; everything else is checked.
     // A checker throw fails closed (recorded, never auto-executed).
@@ -867,6 +898,10 @@ class TurnAdvance {
             // before the createTurn filter) may still hold the built-in
             // browser. Never execute it without a human.
             if (await this.refuseBrowserWithoutHuman(tc, tool)) {
+                continue;
+            }
+            // Same for the built-in shell in a shell-locked turn.
+            if (await this.refuseShellWhenLocked(tc, tool)) {
                 continue;
             }
             if (
@@ -1153,6 +1188,9 @@ class TurnAdvance {
             if (await this.refuseBrowserWithoutHuman(tc, tool)) {
                 continue;
             }
+            if (await this.refuseShellWhenLocked(tc, tool)) {
+                continue;
+            }
             await this.append(
                 invocationEvent(
                     this.turnId,
@@ -1217,15 +1255,9 @@ class TurnAdvance {
             // Runs no user watches are confined to the file sandbox.
             const sandboxed =
                 !!channel || (this.definition.sessionId === null && !desktopChild);
-            // VibeMind shell lock: execTool refuses executeCommand (second
-            // line behind the createTurn filter, e.g. a stored snapshot or a
-            // skill that adds it mid-turn).
-            const shellLocked = shellLockedTurn({
-                channel: !!channel,
-                sessionId: this.definition.sessionId,
-                humanAvailable: this.definition.config.humanAvailable,
-                sandboxExempt: scope?.exempt === true,
-            });
+            // VibeMind shell lock: execTool refuses executeCommand (last line
+            // behind the createTurn filter and refuseShellWhenLocked).
+            const shellLocked = this.shellLocked();
             const trustedMcp = this.trustedMcpCalls.get(tc.toolCallId);
             // VibeMind #330: only a human's allow in the permission prompt
             // lets execTool write protected paths (never the classifier, never
@@ -1324,6 +1356,7 @@ class TurnAdvance {
         const live = new Map<string, RuntimeTool>();
         const candidates: Array<z.infer<typeof ToolDescriptor>> = [];
         const channel = this.definition.config.channel;
+        const shellLocked = this.shellLocked();
         for (const descriptor of additions.tools) {
             if (live.has(descriptor.name)) {
                 continue; // duplicate within the payload
@@ -1336,6 +1369,9 @@ class TurnAdvance {
                 !offeredWithoutHuman(descriptor)
             ) {
                 continue; // the built-in browser needs a human present
+            }
+            if (shellLocked && !offeredInShellLockedTurn(descriptor)) {
+                continue; // no built-in shell in a shell-locked turn
             }
             try {
                 const tool = await this.resolveTool(descriptor);

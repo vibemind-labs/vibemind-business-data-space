@@ -4363,4 +4363,163 @@ describe("built-in shell in turns without a human (VibeMind)", () => {
             expect(await contextFor(mode)).not.toHaveProperty("shellLocked");
         });
     }
+
+    // Round 1: skill additions and stored tool sets.
+    describe("skill additions mid-turn", () => {
+        const fileRead = builtin("file-readText");
+
+        async function extendedNames(mode: Mode): Promise<string[]> {
+            const loader = syncTool(echoDescriptor, async () => ({
+                output: { success: true },
+                isError: false,
+                metadata: { toolAdditions: { source: "shell-skill", tools: [shell, fileRead] } },
+            }));
+            const ok = (descriptor: z.infer<typeof ToolDescriptor>) =>
+                syncTool(descriptor, async () => ({ output: "ok", isError: false }));
+            const { runtime, repo } = makeRuntime({
+                agent: { ...defaultAgent, tools: [echoDescriptor] },
+                tools: [loader, ok(shell), ok(fileRead)],
+                channelRunGuard: permissiveGuard,
+                models: [
+                    respond(completedResp(assistantCalls(toolCallPart("tc1", "echo")))),
+                    respond(completedResp(assistantText("done"))),
+                ],
+            });
+            const turnId = await newTurn(runtime, mode);
+            const { outcome } = await advanceAndSettle(runtime, turnId);
+            expect(outcome?.status).toBe("completed");
+            return (await persisted(repo, turnId))
+                .filter((e): e is Extract<TEvent, { type: "tools_extended" }> => e.type === "tools_extended")
+                .flatMap((e) => e.tools.map((t) => t.name));
+        }
+
+        for (const [label, mode] of LOCKED) {
+            it(`${label}: executeCommand is not added, other skill tools are`, async () => {
+                expect(await extendedNames(mode)).toEqual(["file-readText"]);
+            });
+        }
+
+        for (const [label, mode] of OPEN) {
+            it(`${label}: executeCommand is added`, async () => {
+                expect(await extendedNames(mode)).toEqual(["executeCommand", "file-readText"]);
+            });
+        }
+    });
+
+    describe("a stored tool set that still holds executeCommand", () => {
+        const SEED_ID = "2026-07-02T10-00-00Z-0000001-000";
+        const LOCKED_MESSAGE = /Shell commands are not available in runs without a human/;
+
+        function seeded(
+            mode: { sessionId: string | null; config: { humanAvailable: boolean; channel?: { readOnlyMcpTools: string[] }; sandbox?: { exempt: true } } },
+            extra: Array<z.infer<typeof TurnEvent>> = [],
+        ): InMemoryTurnRepo {
+            const repo = new InMemoryTurnRepo();
+            repo.seed([
+                {
+                    type: "turn_created",
+                    schemaVersion: 1,
+                    turnId: SEED_ID,
+                    ts: TS,
+                    sessionId: mode.sessionId,
+                    agent: {
+                        requested: { agentId: "copilot" },
+                        resolved: { ...defaultAgent, tools: [shell, echoDescriptor] },
+                    },
+                    context: [],
+                    input: user("hello"),
+                    config: { autoPermission: true, maxModelCalls: 20, ...mode.config },
+                } as z.infer<typeof TurnEvent>,
+                ...extra,
+            ]);
+            return repo;
+        }
+
+        function shellRuntime(repo: InMemoryTurnRepo, executed: string[], models: ScriptedCall[]) {
+            const checker = new FakePermissionChecker();
+            const classifier = new FakePermissionClassifier((requests) =>
+                requests.map((r) => ({ toolCallId: r.toolCallId, decision: "allow" as const, reason: "ok" })),
+            );
+            const made = makeRuntime({
+                repo,
+                checker,
+                classifier,
+                channelRunGuard: permissiveGuard,
+                tools: [
+                    syncTool(shell, async () => {
+                        executed.push("executeCommand");
+                        return { output: "ran", isError: false };
+                    }),
+                    defaultTools[0],
+                ],
+                models,
+            });
+            return { ...made, checker, classifier };
+        }
+
+        const LOCKED_SEEDS: Array<[string, { sessionId: string | null; config: { humanAvailable: boolean; channel?: { readOnlyMcpTools: string[] }; sandbox?: { exempt: true } } }]> = [
+            ["session run without a human", { sessionId: "s1", config: { humanAvailable: false } }],
+            ["headless run", { sessionId: null, config: { humanAvailable: false } }],
+            ["channel run", { sessionId: "s1", config: { humanAvailable: true, channel: { readOnlyMcpTools: [] } } }],
+        ];
+
+        for (const [label, mode] of LOCKED_SEEDS) {
+            it(`${label}: refused by the runtime before the checker and the classifier see it`, async () => {
+                const executed: string[] = [];
+                const repo = seeded(mode);
+                const { runtime, checker, classifier } = shellRuntime(repo, executed, [
+                    respond(completedResp(assistantCalls(toolCallPart("S", "executeCommand", { command: "ls" })))),
+                    respond(completedResp(assistantText("done"))),
+                ]);
+                const { outcome } = await advanceAndSettle(runtime, SEED_ID);
+                expect(outcome?.status).toBe("completed");
+                const log = await persisted(repo, SEED_ID);
+                const refusal = log.find((e) => e.type === "tool_result" && e.toolCallId === "S");
+                expect(refusal).toMatchObject({ source: "runtime", result: { isError: true } });
+                expect(JSON.stringify(refusal)).toMatch(LOCKED_MESSAGE);
+                expect(log.some((e) => e.type === "tool_invocation_requested" && e.toolCallId === "S")).toBe(false);
+                expect(log.some((e) => e.type === "tool_permission_required" && e.toolCallId === "S")).toBe(false);
+                expect(checker.calls.map((c) => c.toolName)).not.toContain("executeCommand");
+                expect(classifier.batches).toEqual([]);
+                expect(executed).toEqual([]);
+            });
+        }
+
+        it("an older log whose shell call already carries an allow record: never executed when locked", async () => {
+            const executed: string[] = [];
+            const repo = seeded({ sessionId: "s1", config: { humanAvailable: false } }, [
+                { type: "model_call_requested", turnId: SEED_ID, ts: TS, modelCallIndex: 0, request: { messages: ["input"], parameters: {} } },
+                {
+                    type: "model_call_completed",
+                    turnId: SEED_ID,
+                    ts: TS,
+                    modelCallIndex: 0,
+                    message: assistantCalls(toolCallPart("S", "executeCommand", { command: "ls" })),
+                    finishReason: "stop",
+                    usage: {},
+                },
+                { type: "tool_permission_required", turnId: SEED_ID, ts: TS, toolCallId: "S", toolName: "executeCommand", request: {} },
+                { type: "tool_permission_resolved", turnId: SEED_ID, ts: TS, toolCallId: "S", decision: "allow", source: "classifier" },
+            ] as Array<z.infer<typeof TurnEvent>>);
+            const { runtime } = shellRuntime(repo, executed, [respond(completedResp(assistantText("done")))]);
+            const { outcome } = await advanceAndSettle(runtime, SEED_ID);
+            expect(outcome?.status).toBe("completed");
+            const log = await persisted(repo, SEED_ID);
+            expect(JSON.stringify(log.find((e) => e.type === "tool_result" && e.toolCallId === "S"))).toMatch(LOCKED_MESSAGE);
+            expect(log.some((e) => e.type === "tool_invocation_requested" && e.toolCallId === "S")).toBe(false);
+            expect(executed).toEqual([]);
+        });
+
+        it("a child of a desktop chat still runs it (checked as before)", async () => {
+            const executed: string[] = [];
+            const repo = seeded({ sessionId: null, config: { humanAvailable: false, sandbox: { exempt: true } } });
+            const { runtime, checker } = shellRuntime(repo, executed, [
+                respond(completedResp(assistantCalls(toolCallPart("S", "executeCommand", { command: "ls" })))),
+                respond(completedResp(assistantText("done"))),
+            ]);
+            await advanceAndSettle(runtime, SEED_ID);
+            expect(checker.calls.map((c) => c.toolName)).toContain("executeCommand");
+            expect(executed).toEqual(["executeCommand"]);
+        });
+    });
 });

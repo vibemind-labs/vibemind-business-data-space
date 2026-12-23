@@ -9,6 +9,7 @@ import { IAbortRegistry } from "../turns/abort-registry.js";
 import { sandboxChecker, type HeadlessSandbox } from "./headless-sandbox.js";
 import { quarantineChecker, quarantineMode } from "./channel-quarantine.js";
 import { needsHumanForProtectedPath } from "./protected-paths.js";
+import { SHELL_LOCKED_MESSAGE } from "../turns/shell-lock.js";
 
 /**
  * Context passed to every tool execution, providing abort signal and run metadata.
@@ -67,9 +68,6 @@ export interface ToolContext {
     // child). execTool then refuses executeCommand.
     shellLocked?: boolean;
 }
-
-const SHELL_LOCKED_MESSAGE =
-    "Shell commands are not available in runs without a human. Use the file tools instead: file-grep to search file contents, file-glob to find files by name, file-readText to read a file, file-list to list a folder.";
 
 async function execMcpTool(agentTool: z.infer<typeof ToolAttachment> & { type: "mcp" }, input: Record<string, unknown>, ctx?: ToolContext): Promise<unknown> {
     const result = await executeTool(
