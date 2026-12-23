@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E).
+// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E); respondToAskHuman answeredBy (human presence by origin).
 import type { z } from "zod";
 import type { UseCase } from "@x/shared/dist/analytics.js";
 import type { UserMessage } from "@x/shared/dist/message.js";
@@ -33,6 +33,9 @@ export interface SendMessageConfig {
     // Default true (a chat has a human). Autonomous senders (background code
     // tasks) pass false so the turn never suspends waiting for an answer
     // that can't come — ask-human is unavailable and gated tools auto-deny.
+    // VibeMind (human presence by origin): the hosts (apps/server, apps/main)
+    // always set it from the caller's origin, never from the request. A
+    // queued entry with false never steers a live turn that has a human.
     humanAvailable?: boolean;
     maxModelCalls?: number;
     reasoningEffort?: "low" | "medium" | "high";
@@ -113,10 +116,14 @@ export interface ISessions {
         answeredBy: "human" | "delegated",
     ): Promise<void>;
     // The dedicated ask-human endpoint; sendMessage never routes here.
+    // VibeMind (human presence by origin): answeredBy "delegated" (a caller
+    // that is not the human) is refused and never reaches the turn. Default
+    // "human" for the in-process callers (todo runner, channel bridge).
     respondToAskHuman(
         turnId: string,
         toolCallId: string,
         answer: string,
+        answeredBy?: "human" | "delegated",
     ): Promise<void>;
     deliverAsyncToolResult(
         turnId: string,

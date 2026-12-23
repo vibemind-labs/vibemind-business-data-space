@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E).
+// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E); human presence by origin (respondToAskHuman refuses a delegated answer, an unattended queued message never steers an attended turn).
 import type { z } from "zod";
 import type { UserMessage } from "@x/shared/dist/message.js";
 import type { SessionOrigin } from "@x/shared/dist/origins.js";
@@ -27,6 +27,7 @@ import { chatActivity } from "../../application/lib/chat-activity.js";
 import {
     type AddedInput,
     type ITurnRuntime,
+    type TakeAddedInputs,
     type Turn,
     type TurnExecution,
     type TurnExternalInput,
@@ -505,7 +506,15 @@ export class SessionsImpl implements ISessions {
         turnId: string,
         toolCallId: string,
         answer: string,
+        answeredBy: "human" | "delegated" = "human",
     ): Promise<void> {
+        // VibeMind (human presence by origin): the question was put to the
+        // human; a caller that is not the human cannot answer it.
+        if (answeredBy !== "human") {
+            throw new Error(
+                "Only a human may answer this question; the answer was not delivered.",
+            );
+        }
         await this.advanceWithInput(turnId, {
             type: "async_tool_result",
             toolCallId,
@@ -773,7 +782,7 @@ export class SessionsImpl implements ISessions {
             // advance a permission answer starts polls the same source.
             ...(sessionId === null
                 ? {}
-                : { takeInputs: () => this.drainQueuedForSteer(sessionId) }),
+                : { takeInputs: this.steerSource(sessionId, turnId) }),
         });
         if (sessionId !== null) {
             void execution.outcome.catch(() => undefined).finally(() => chatActivity.exit());
@@ -890,15 +899,48 @@ export class SessionsImpl implements ISessions {
         }
     }
 
-    // The loop-facing drain (TakeAddedInputs): hand every pending message to
+    // The steer source one advance hands the loop. VibeMind (human presence
+    // by origin): it needs the live turn's own humanAvailable, read once from
+    // its turn_created (the turn's definition, no second copy). A read that
+    // fails counts as attended — that only holds unattended entries back.
+    private steerSource(sessionId: string, turnId: string): TakeAddedInputs {
+        let liveAttended: Promise<boolean> | undefined;
+        return async () => {
+            liveAttended ??= this.turnRuntime
+                .getTurn(turnId)
+                .then((turn) => {
+                    const created = turn.events[0];
+                    return created?.type === "turn_created"
+                        ? created.config.humanAvailable
+                        : true;
+                })
+                .catch(() => true);
+            const attended = await liveAttended;
+            return this.drainQueuedForSteer(sessionId, attended);
+        };
+    }
+
+    // The loop-facing drain (TakeAddedInputs): hand the pending messages to
     // the live turn. Synchronous mutation — no interleaving with the
     // lock-holding paths' own synchronous queue access is possible.
-    private drainQueuedForSteer(sessionId: string): AddedInput[] {
+    // VibeMind (human presence by origin): an unattended entry
+    // (config.humanAvailable === false) never joins an attended live turn; it
+    // stays queued, in order, and onSettled promotes it into its own
+    // unattended turn. Every other pairing steers as before.
+    private drainQueuedForSteer(sessionId: string, liveAttended: boolean): AddedInput[] {
         const queue = this.pending.get(sessionId);
         if (!queue || queue.length === 0) {
             return [];
         }
-        const inputs = queue.splice(0).map((entry) => ({
+        const held = liveAttended
+            ? queue.filter((entry) => entry.config.humanAvailable === false)
+            : [];
+        if (held.length === queue.length) {
+            return [];
+        }
+        const steered = queue.filter((entry) => !held.includes(entry));
+        queue.splice(0, queue.length, ...held);
+        const inputs = steered.map((entry) => ({
             message: entry.message,
             ...(entry.config.origin === undefined
                 ? {}

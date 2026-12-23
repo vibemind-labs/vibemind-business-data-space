@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): runTodoItem forwards an explicit humanAvailable into the item's turn (built-in browser lock).
+// Modified for VibeMind (Flissel/rowboat vibemind): runTodoItem forwards an explicit humanAvailable into the item's turn (built-in browser lock); so do startHomeChat, replyHomeChat and commentOnTodoItem, which answers a pending ask-human question only for a human (human presence by origin).
 import { getDefaultModelAndProvider } from '../models/defaults.js';
 import { notifyIfEnabled } from '../application/notification/notifier.js';
 import { PrefixLogger } from '@x/shared/dist/prefix-logger.js';
@@ -513,6 +513,7 @@ async function driveChatTurn(
     message: string,
     modelOverride?: { provider: string; model: string; effort?: 'low' | 'medium' | 'high' },
     autoPermission = true,
+    humanAvailable?: boolean,
 ): Promise<HomeChatResult> {
     const key = `chat:${sessionId}`;
     if (runningItems.has(key)) {
@@ -540,6 +541,8 @@ async function driveChatTurn(
                     subUseCase: 'home_stream',
                     ...(selection.effort ? { reasoningEffort: selection.effort } : {}),
                     autoPermission,
+                    // VibeMind: as in driveTurn — only when the host says so.
+                    ...(humanAvailable === undefined ? {} : { humanAvailable }),
                 },
             );
         } catch (err) {
@@ -593,11 +596,16 @@ async function driveChatTurn(
  * Returns as soon as the session exists (the caller needs its id to render
  * the thread); the turn itself is fire-and-forget — progress arrives on
  * todo:events. The session auto-titles from the message like any chat. */
-export async function startHomeChat(text: string): Promise<HomeChatResult> {
+export async function startHomeChat(
+    text: string,
+    // VibeMind (human presence by origin): false when the caller is not the
+    // human; omitted = the sessions default.
+    opts?: { humanAvailable?: boolean },
+): Promise<HomeChatResult> {
     const { sessions } = await resolveDeps();
     const sessionId = await sessions.createSession();
     todoBus.publish({ type: 'list_changed' });
-    void driveChatTurn(sessionId, text).catch(() => {});
+    void driveChatTurn(sessionId, text, undefined, true, opts?.humanAvailable).catch(() => {});
     return { sessionId, turnId: null };
 }
 
@@ -605,9 +613,9 @@ export async function startHomeChat(text: string): Promise<HomeChatResult> {
 export async function replyHomeChat(
     sessionId: string,
     message: string,
-    opts?: { model?: { provider: string; model: string; effort?: 'low' | 'medium' | 'high' }; autoPermission?: boolean },
+    opts?: { model?: { provider: string; model: string; effort?: 'low' | 'medium' | 'high' }; autoPermission?: boolean; humanAvailable?: boolean },
 ): Promise<HomeChatResult> {
-    return driveChatTurn(sessionId, message, opts?.model, opts?.autoPermission ?? true);
+    return driveChatTurn(sessionId, message, opts?.model, opts?.autoPermission ?? true, opts?.humanAvailable);
 }
 
 /**
@@ -619,7 +627,7 @@ export async function replyHomeChat(
 export async function commentOnTodoItem(
     key: string,
     message: string,
-    opts?: { model?: { provider: string; model: string; effort?: 'low' | 'medium' | 'high' }; autoPermission?: boolean },
+    opts?: { model?: { provider: string; model: string; effort?: 'low' | 'medium' | 'high' }; autoPermission?: boolean; humanAvailable?: boolean },
 ): Promise<TodoRunResult> {
     const norm = normalizeKey(key);
     if (runningItems.has(norm)) {
@@ -640,7 +648,10 @@ export async function commentOnTodoItem(
         const { sessions, turnEventBus } = await resolveDeps();
 
         // A suspended ask-human turn is answered in place, not messaged over.
-        const ask = pendingAsks.get(norm);
+        // VibeMind (human presence by origin): only by the human — a caller
+        // without one leaves the question pending for the human and goes
+        // the message path (which a still-suspended turn refuses).
+        const ask = opts?.humanAvailable === false ? undefined : pendingAsks.get(norm);
         if (ask) {
             pendingAsks.delete(norm);
             const watcher = watchSettles(turnEventBus);
@@ -668,7 +679,7 @@ export async function commentOnTodoItem(
         const title = parent ? `${item.text} · ${parent.text}` : item.text;
         const { sessionId, isNew } = await ensureSession(sessions, item.key, title);
         const text = isNew ? buildFirstMessage(item.text, message, parent?.text, item.children) : message;
-        return await driveTurn(item.key, item.text, item.receipts.length, sessionId, text, 'comment', opts?.model, opts?.autoPermission ?? true);
+        return await driveTurn(item.key, item.text, item.receipts.length, sessionId, text, 'comment', opts?.model, opts?.autoPermission ?? true, opts?.humanAvailable);
     } finally {
         runningItems.delete(norm);
     }

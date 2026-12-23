@@ -707,6 +707,31 @@ describe("external input routing (13.5)", () => {
         ]);
     });
 
+    // VibeMind (human presence by origin): only a human answers an ask-human
+    // question. A delegated answer is refused and never reaches the turn.
+    it("respondToAskHuman refuses a delegated answer; the turn never sees it", async () => {
+        const { sessions, fake, turnId } = await setupSuspended();
+        await expect(
+            sessions.respondToAskHuman(turnId, "B", "the answer is 42", "delegated"),
+        ).rejects.toThrow(/only a human/i);
+        expect(fake.advanceCalls).toEqual([]);
+    });
+
+    it("respondToAskHuman with an explicit human answer advances as before", async () => {
+        const { sessions, fake, turnId } = await setupSuspended();
+        await sessions.respondToAskHuman(turnId, "B", "the answer is 42", "human");
+        expect(fake.advanceCalls).toMatchObject([
+            {
+                turnId,
+                input: {
+                    type: "async_tool_result",
+                    toolCallId: "B",
+                    result: { output: "the answer is 42", isError: false },
+                },
+            },
+        ]);
+    });
+
     it("deliverAsyncToolResult passes the result through verbatim", async () => {
         const { sessions, fake, turnId } = await setupSuspended();
         await sessions.deliverAsyncToolResult(turnId, "B", {
@@ -1667,6 +1692,109 @@ describe("pending queue (sendOrQueueMessage, steering, promotion)", () => {
         expect(
             sessions.listQueued(sessionId).map((q) => q.message),
         ).toEqual([user("third")]);
+    });
+
+    // VibeMind (human presence by origin): an unattended message never joins
+    // a turn a human attends — it would run with that turn's shell, coding
+    // agent and browser. It waits and becomes its own unattended turn.
+    describe("steering by human presence", () => {
+        async function running(humanAvailable: boolean | undefined) {
+            const fixture = makeSessions();
+            let settle!: (outcome: TurnOutcome) => void;
+            fixture.fake.script = () => ({
+                pending: new Promise<TurnOutcome>((resolve) => {
+                    settle = resolve;
+                }),
+            });
+            const sessionId = await fixture.sessions.createSession();
+            const { turnId } = await fixture.sessions.sendMessage(sessionId, user("one"), {
+                agent: { agentId: "copilot" },
+                ...(humanAvailable === undefined ? {} : { humanAvailable }),
+            });
+            const takeInputs = fixture.fake.advanceCalls[0].takeInputs!;
+            return { ...fixture, sessionId, turnId, takeInputs, settle: (o: TurnOutcome) => settle(o) };
+        }
+        const queue = (
+            sessions: SessionsImpl,
+            sessionId: string,
+            text: string,
+            humanAvailable?: boolean,
+        ) =>
+            sessions.sendOrQueueMessage(sessionId, user(text), {
+                agent: { agentId: "copilot" },
+                ...(humanAvailable === undefined ? {} : { humanAvailable }),
+            });
+
+        it("an unattended entry is not steered into an attended turn; it starts its own unattended turn after", async () => {
+            const { sessions, fake, sessionId, turnId, takeInputs, settle } = await running(true);
+            await queue(sessions, sessionId, "from a program", false);
+
+            expect(await takeInputs()).toEqual([]);
+            expect(sessions.listQueued(sessionId).map((q) => q.message)).toEqual([user("from a program")]);
+
+            fake.script = undefined;
+            fake.setLog(turnId, turnLog(turnId, sessionId, "completed"));
+            settle(completedOutcome());
+            await flush();
+            await flush();
+            expect(sessions.listQueued(sessionId)).toEqual([]);
+            expect(fake.createTurnInputs).toHaveLength(2);
+            expect(fake.createTurnInputs[1]).toMatchObject({
+                input: user("from a program"),
+                config: { humanAvailable: false },
+            });
+        });
+
+        it("the sessions default (no humanAvailable) counts as attended", async () => {
+            const { sessions, sessionId, takeInputs } = await running(undefined);
+            await queue(sessions, sessionId, "from a program", false);
+            expect(await takeInputs()).toEqual([]);
+        });
+
+        it("attended entries around a held one still steer, in order; the held one is promoted after", async () => {
+            const { sessions, fake, sessionId, turnId, takeInputs, settle } = await running(true);
+            await queue(sessions, sessionId, "human 1");
+            await queue(sessions, sessionId, "program", false);
+            await queue(sessions, sessionId, "human 2", true);
+
+            expect(await takeInputs()).toEqual([
+                { message: user("human 1") },
+                { message: user("human 2") },
+            ]);
+            expect(sessions.listQueued(sessionId).map((q) => q.message)).toEqual([user("program")]);
+            // A later drain still holds it back.
+            expect(await takeInputs()).toEqual([]);
+
+            fake.script = undefined;
+            fake.setLog(turnId, turnLog(turnId, sessionId, "completed"));
+            settle(completedOutcome());
+            await flush();
+            await flush();
+            expect(fake.createTurnInputs[1]).toMatchObject({
+                input: user("program"),
+                config: { humanAvailable: false },
+            });
+            expect(sessions.listQueued(sessionId)).toEqual([]);
+        });
+
+        it("an attended entry steers into an attended turn as before", async () => {
+            const { sessions, sessionId, takeInputs } = await running(true);
+            await queue(sessions, sessionId, "human", true);
+            expect(await takeInputs()).toEqual([{ message: user("human") }]);
+        });
+
+        it("an unattended entry steers into an unattended turn as before", async () => {
+            const { sessions, sessionId, takeInputs } = await running(false);
+            await queue(sessions, sessionId, "program", false);
+            expect(await takeInputs()).toEqual([{ message: user("program") }]);
+            expect(sessions.listQueued(sessionId)).toEqual([]);
+        });
+
+        it("an attended entry steers into an unattended turn as before", async () => {
+            const { sessions, sessionId, takeInputs } = await running(false);
+            await queue(sessions, sessionId, "human");
+            expect(await takeInputs()).toEqual([{ message: user("human") }]);
+        });
     });
 
     it("edits and removes pending entries before delivery", async () => {
