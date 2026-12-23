@@ -23,6 +23,7 @@ import {
 } from '@x/core/dist/config/human-config-writes.js';
 import { currentAuthKind, currentHumanPresent } from './auth-context.js';
 import {
+  HUMAN_ONLY_ANSWER,
   RESTRICTED_GUARDED_CHANNELS,
   RESTRICTED_REFUSAL,
   restrictedCallRefused,
@@ -221,7 +222,9 @@ export function createCoreRpcHandlers(opts?: { sessionsIndexReady?: Promise<void
       return { success: true, dequeued };
     },
     'sessions:resumeTurn': async (args) => {
-      await sessions().resumeTurn(args.sessionId);
+      // VibeMind (human presence by origin): a caller that is not the human
+      // resumes only an unattended turn (core sessions).
+      await sessions().resumeTurn(args.sessionId, answeredBy());
       return { success: true };
     },
     'sessions:setTitle': async (args) => {
@@ -1092,6 +1095,9 @@ export function createCoreRpcHandlers(opts?: { sessionsIndexReady?: Promise<void
       return { success: true };
     },
     'runs:provideHumanInput': async (args) => {
+      // VibeMind (human presence by origin): the question was put to the
+      // human; a caller that is not the human cannot answer it.
+      if (!currentHumanPresent()) throw new Error(HUMAN_ONLY_ANSWER);
       await runsCore.replyToHumanInputRequest(args.runId, args.reply);
       return { success: true };
     },
@@ -1119,7 +1125,9 @@ export function createCoreRpcHandlers(opts?: { sessionsIndexReady?: Promise<void
       });
     },
     'sessions:editQueued': async (args) => {
-      container.resolve<ISessions>('sessions').editQueued(args.sessionId, args.queueId, args.message);
+      // VibeMind (human presence by origin): a caller that is not the human
+      // edits only an unattended entry (core sessions).
+      container.resolve<ISessions>('sessions').editQueued(args.sessionId, args.queueId, args.message, answeredBy());
       return { success: true };
     },
     'sessions:removeQueued': async (args) => {

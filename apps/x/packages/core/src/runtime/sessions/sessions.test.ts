@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E).
+// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E); human presence by origin.
 import { projectSessionComposition } from '../../code-mode/sessions/composition.js';
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
@@ -799,6 +799,64 @@ describe("stopTurn and resumeTurn", () => {
         expect(fake.advanceCalls).toEqual([
             { turnId, input: undefined, takeInputs: expect.any(Function) },
         ]);
+    });
+
+    // VibeMind (human presence by origin): a caller that is not the human
+    // resumes only an unattended turn. The turn's humanAvailable is read from
+    // its turn_created, the same source steering reads.
+    describe("resumeTurn by a caller that is not the human", () => {
+        async function idleTurn(humanAvailable: boolean | undefined) {
+            const { sessions, fake } = makeSessions();
+            const sessionId = await sessions.createSession();
+            const { turnId } = await sessions.sendMessage(sessionId, user("go"), {
+                agent: { agentId: "copilot" },
+                ...(humanAvailable === undefined ? {} : { humanAvailable }),
+            });
+            await flush();
+            fake.advanceCalls.length = 0;
+            return { sessions, fake, sessionId, turnId };
+        }
+
+        it("is refused for an attended turn; nothing advances", async () => {
+            const { sessions, fake, sessionId } = await idleTurn(true);
+            await expect(sessions.resumeTurn(sessionId, "delegated")).rejects.toThrowError(
+                /only a human/i,
+            );
+            expect(fake.advanceCalls).toEqual([]);
+        });
+
+        it("is refused for a turn attended by default", async () => {
+            const { sessions, fake, sessionId } = await idleTurn(undefined);
+            await expect(sessions.resumeTurn(sessionId, "delegated")).rejects.toThrowError(
+                /only a human/i,
+            );
+            expect(fake.advanceCalls).toEqual([]);
+        });
+
+        it("is refused when the turn's attendance cannot be read", async () => {
+            const { sessions, fake, sessionId, turnId } = await idleTurn(false);
+            fake.logs.delete(turnId);
+            await expect(sessions.resumeTurn(sessionId, "delegated")).rejects.toThrowError(
+                /only a human/i,
+            );
+            expect(fake.advanceCalls).toEqual([]);
+        });
+
+        it("resumes an unattended turn", async () => {
+            const { sessions, fake, sessionId, turnId } = await idleTurn(false);
+            await sessions.resumeTurn(sessionId, "delegated");
+            expect(fake.advanceCalls).toEqual([
+                { turnId, input: undefined, takeInputs: expect.any(Function) },
+            ]);
+        });
+
+        it("the human resumes an attended turn as before", async () => {
+            const { sessions, fake, sessionId, turnId } = await idleTurn(true);
+            await sessions.resumeTurn(sessionId, "human");
+            expect(fake.advanceCalls).toEqual([
+                { turnId, input: undefined, takeInputs: expect.any(Function) },
+            ]);
+        });
     });
 
     it("resumeTurn on a session with no turns throws", async () => {
@@ -1823,6 +1881,47 @@ describe("pending queue (sendOrQueueMessage, steering, promotion)", () => {
         expect(removed?.message).toEqual(user("b"));
         expect(sessions.removeQueued(sessionId, b.queueId)).toBeUndefined();
         expect(sessions.listQueued(sessionId)).toHaveLength(1);
+    });
+
+    // VibeMind (human presence by origin): a caller that is not the human
+    // edits only an entry that is already unattended.
+    describe("editQueued by a caller that is not the human", () => {
+        async function queued(humanAvailable: boolean | undefined) {
+            const { sessions } = makeSessions();
+            const sessionId = await sessions.createSession();
+            await sessions.sendMessage(sessionId, user("one"), {
+                agent: { agentId: "copilot" },
+            });
+            const a = await sessions.sendOrQueueMessage(sessionId, user("a"), {
+                agent: { agentId: "copilot" },
+                ...(humanAvailable === undefined ? {} : { humanAvailable }),
+            });
+            if (!a.queued) throw new Error("expected queued");
+            return { sessions, sessionId, queueId: a.queueId };
+        }
+
+        it.each([true, undefined])(
+            "is refused for an attended entry (humanAvailable %s); the text stays",
+            async (humanAvailable) => {
+                const { sessions, sessionId, queueId } = await queued(humanAvailable);
+                expect(() =>
+                    sessions.editQueued(sessionId, queueId, user("replaced"), "delegated"),
+                ).toThrowError(/only a human/i);
+                expect(sessions.listQueued(sessionId)[0].message).toEqual(user("a"));
+            },
+        );
+
+        it("may change an unattended entry", async () => {
+            const { sessions, sessionId, queueId } = await queued(false);
+            sessions.editQueued(sessionId, queueId, user("a, revised"), "delegated");
+            expect(sessions.listQueued(sessionId)[0].message).toEqual(user("a, revised"));
+        });
+
+        it("the human edits an attended entry as before", async () => {
+            const { sessions, sessionId, queueId } = await queued(true);
+            sessions.editQueued(sessionId, queueId, user("a, sharper"), "human");
+            expect(sessions.listQueued(sessionId)[0].message).toEqual(user("a, sharper"));
+        });
     });
 
     it("stopTurn drains the queue first and returns the text; nothing auto-starts after", async () => {

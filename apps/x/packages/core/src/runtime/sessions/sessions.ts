@@ -1,7 +1,8 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E); human presence by origin (respondToAskHuman refuses a delegated answer, an unattended queued message never steers an attended turn).
+// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E); human presence by origin (respondToAskHuman refuses a delegated answer, an unattended queued message never steers an attended turn, a caller that is not the human neither edits an attended queued message nor resumes an attended turn).
 import type { z } from "zod";
 import type { UserMessage } from "@x/shared/dist/message.js";
 import type { SessionOrigin } from "@x/shared/dist/origins.js";
+import { HUMAN_ONLY_ANSWER } from "../../security/human-presence-header.js";
 import {
     type QueuedSessionMessage,
     SessionCreated,
@@ -319,12 +320,21 @@ export class SessionsImpl implements ISessions {
         sessionId: string,
         queueId: string,
         message: z.infer<typeof UserMessage>,
+        editedBy: "human" | "delegated" = "human",
     ): void {
         const entry = (this.pending.get(sessionId) ?? []).find(
             (e) => e.queueId === queueId,
         );
         if (!entry) {
             throw new Error(`no queued message ${queueId} in session ${sessionId}`);
+        }
+        // VibeMind (human presence by origin): a caller that is not the human
+        // changes only an entry that is already unattended — never the text
+        // of a message bound for an attended turn.
+        if (editedBy !== "human" && entry.config.humanAvailable !== false) {
+            throw new Error(
+                "Only a human may edit this queued message; it was not changed.",
+            );
         }
         entry.message = message;
         this.publishQueue(sessionId);
@@ -511,9 +521,7 @@ export class SessionsImpl implements ISessions {
         // VibeMind (human presence by origin): the question was put to the
         // human; a caller that is not the human cannot answer it.
         if (answeredBy !== "human") {
-            throw new Error(
-                "Only a human may answer this question; the answer was not delivered.",
-            );
+            throw new Error(HUMAN_ONLY_ANSWER);
         }
         await this.advanceWithInput(turnId, {
             type: "async_tool_result",
@@ -596,10 +604,19 @@ export class SessionsImpl implements ISessions {
     // Recovery entry for idle (crash-interrupted) turns. Deliberately not run
     // at startup: recovery re-issues interrupted model calls, so resumption
     // must be an explicit action. Runs in the background.
-    async resumeTurn(sessionId: string): Promise<void> {
+    // VibeMind (human presence by origin): a caller that is not the human
+    // (resumedBy "delegated") resumes only an unattended turn; an attended
+    // turn, or one whose attendance cannot be read, is refused.
+    async resumeTurn(
+        sessionId: string,
+        resumedBy: "human" | "delegated" = "human",
+    ): Promise<void> {
         const state = reduceSession(await this.sessionRepo.read(sessionId));
         if (!state.latestTurnId) {
             throw new Error(`session ${sessionId} has no turns to resume`);
+        }
+        if (resumedBy !== "human" && (await this.turnAttended(state.latestTurnId))) {
+            throw new Error("Only a human may resume this turn; it was not resumed.");
         }
         this.startTrackedAdvance(sessionId, state.latestTurnId);
     }
@@ -899,22 +916,27 @@ export class SessionsImpl implements ISessions {
         }
     }
 
+    // VibeMind (human presence by origin): whether a turn is attended, read
+    // from its turn_created (the turn's definition, no second copy). A read
+    // that fails counts as attended — the side that keeps a caller that is not
+    // the human out. Steering and resumeTurn both read it here.
+    private async turnAttended(turnId: string): Promise<boolean> {
+        try {
+            const created = (await this.turnRuntime.getTurn(turnId)).events[0];
+            return created?.type === "turn_created" ? created.config.humanAvailable : true;
+        } catch {
+            return true;
+        }
+    }
+
     // The steer source one advance hands the loop. VibeMind (human presence
-    // by origin): it needs the live turn's own humanAvailable, read once from
-    // its turn_created (the turn's definition, no second copy). A read that
-    // fails counts as attended — that only holds unattended entries back.
+    // by origin): it needs the live turn's own humanAvailable, read once per
+    // advance (turnAttended). Counting a failed read as attended only holds
+    // unattended entries back.
     private steerSource(sessionId: string, turnId: string): TakeAddedInputs {
         let liveAttended: Promise<boolean> | undefined;
         return async () => {
-            liveAttended ??= this.turnRuntime
-                .getTurn(turnId)
-                .then((turn) => {
-                    const created = turn.events[0];
-                    return created?.type === "turn_created"
-                        ? created.config.humanAvailable
-                        : true;
-                })
-                .catch(() => true);
+            liveAttended ??= this.turnAttended(turnId);
             const attended = await liveAttended;
             return this.drainQueuedForSteer(sessionId, attended);
         };

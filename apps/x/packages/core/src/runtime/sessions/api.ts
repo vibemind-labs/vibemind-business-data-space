@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E); respondToAskHuman answeredBy (human presence by origin).
+// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E); respondToAskHuman answeredBy, editQueued editedBy, resumeTurn resumedBy (human presence by origin).
 import type { z } from "zod";
 import type { UseCase } from "@x/shared/dist/analytics.js";
 import type { UserMessage } from "@x/shared/dist/message.js";
@@ -93,10 +93,14 @@ export interface ISessions {
     // process-memory operations; queue-changed bus events mirror every
     // mutation to the renderer.
     listQueued(sessionId: string): QueuedSessionMessage[];
+    // VibeMind (human presence by origin): editedBy "delegated" (a caller
+    // that is not the human) may change only an unattended entry
+    // (config.humanAvailable === false); otherwise it is refused.
     editQueued(
         sessionId: string,
         queueId: string,
         message: z.infer<typeof UserMessage>,
+        editedBy?: "human" | "delegated",
     ): void;
     removeQueued(
         sessionId: string,
@@ -139,7 +143,9 @@ export interface ISessions {
         reason?: string,
     ): Promise<{ dequeued: QueuedSessionMessage[] }>;
     // Recovery entry for turns left idle by a crash; runs in the background.
-    resumeTurn(sessionId: string): Promise<void>;
+    // VibeMind (human presence by origin): resumedBy "delegated" resumes only
+    // an unattended turn; an attended (or unreadable) one is refused.
+    resumeTurn(sessionId: string, resumedBy?: "human" | "delegated"): Promise<void>;
 
     setTitle(sessionId: string, title: string): Promise<void>;
     deleteSession(sessionId: string): Promise<void>;

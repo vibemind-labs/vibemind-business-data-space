@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): ?token= only for GET/HEAD, never for RPC POSTs (#330, fix round 2); auth kind for handlers (#330, Task 17); x-rowboat-human: absent (human presence by origin).
+// Modified for VibeMind (Flissel/rowboat vibemind): ?token= only for GET/HEAD, never for RPC POSTs (#330, fix round 2); auth kind for handlers (#330, Task 17); any x-rowboat-human header lowers the owner key (human presence by origin).
 import type { Server as HttpServer } from 'node:http';
 import os from 'node:os';
 import { createAdaptorServer } from '@hono/node-server';
@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { extractBearer, findScopedKey, loadOrCreateServerKey, loadScopedKeys, tokenMatches } from './auth.js';
 import { runWithAuth } from './auth-context.js';
 // The leaf module, not restricted-principal.js: this file must not load the core.
-import { HUMAN_ABSENT_HEADER, HUMAN_ABSENT_VALUE } from '@x/core/dist/security/human-presence-header.js';
+import { HUMAN_ABSENT_HEADER } from '@x/core/dist/security/human-presence-header.js';
 import type { RpcHandlers } from './channels.js';
 import { loadServerConfig } from './config.js';
 import { acquireWorkdirLock } from './lock.js';
@@ -164,11 +164,12 @@ export async function createRowboatServer(opts: RowboatServerOptions): Promise<R
     const token = extractBearer(c.req.header('authorization'), readOnly ? c.req.query('token') : null);
     // VibeMind (#330, Task 17): the handlers see which kind of key this was
     // (auth-context.ts); only the owner key is a human write path.
-    // Human presence by origin: x-rowboat-human: absent announces the caller
-    // as a program — its runs are unattended and its answers delegated
-    // (currentHumanPresent). It only lowers; for a scoped key it changes
-    // nothing, a scoped key is never the human anyway.
-    const unattended = c.req.header(HUMAN_ABSENT_HEADER) === HUMAN_ABSENT_VALUE;
+    // Human presence by origin: x-rowboat-human announces the caller as a
+    // program — its runs are unattended and its answers delegated
+    // (currentHumanPresent). Any such header counts, whatever its value or
+    // spelling (empty, repeated); only its absence leaves the owner key the
+    // human. It only lowers; a scoped key is never the human anyway.
+    const unattended = c.req.header(HUMAN_ABSENT_HEADER) !== undefined;
     if (token && tokenMatches(token, key)) {
       // Fix round 1 (review I-1/I-2): the owner key may lower itself to a
       // restricted caller — the Electron main process does so for calls it

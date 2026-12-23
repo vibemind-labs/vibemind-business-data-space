@@ -59,7 +59,7 @@ import type { ICodeSessionsRepo } from "../code-mode/sessions/repo.js";
 import { isProtectedEntryPath, isProtectedPath } from "../runtime/tools/protected-paths.js";
 import { workspaceOpTouchesProtected, type HumanWorkspaceOp } from "../config/human-config-writes.js";
 import { isPlainHomePrefix, resolveShellPath } from "../workspace/shell-path.js";
-import { HUMAN_ABSENT_HEADER, HUMAN_ABSENT_VALUE } from "./human-presence-header.js";
+import { HUMAN_ABSENT_HEADER, HUMAN_ABSENT_VALUE, HUMAN_ONLY_ANSWER } from "./human-presence-header.js";
 
 export const RESTRICTED_REFUSAL =
     "This caller may not read or change protected workspace entries (config/, keys, channels/, app data).";
@@ -115,7 +115,7 @@ export const RESTRICTED_PRINCIPAL_HEADER = "x-rowboat-principal";
 // A caller announces itself as a program with HUMAN_ABSENT_HEADER (defined in
 // the import-free leaf human-presence-header.ts, which the server's auth
 // middleware reads without loading the core).
-export { HUMAN_ABSENT_HEADER, HUMAN_ABSENT_VALUE };
+export { HUMAN_ABSENT_HEADER, HUMAN_ABSENT_VALUE, HUMAN_ONLY_ANSWER };
 
 export function forwardHeadersForOrigin(origin: CallerOrigin, embedTrusted: boolean = EMBED_IS_TRUSTED): Record<string, string> {
     return {

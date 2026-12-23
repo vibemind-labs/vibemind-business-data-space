@@ -20,6 +20,7 @@ import {
   restrictedResult,
   originIsRestricted,
   forwardHeadersForOrigin,
+  HUMAN_ONLY_ANSWER,
 } from '@x/core/dist/security/restricted-principal.js';
 import { answeredByForCaller, humanPresentForCaller, ipcOrigin, type IpcOrigin } from './ipc-origin.js';
 // VibeMind (#330, Task 17 fix round 2): one resolution for the shell:*
@@ -1466,6 +1467,9 @@ export function setupIpcHandlers() {
       return { success: true };
     },
     'runs:provideHumanInput': async (_event, args) => {
+      // VibeMind (human presence by origin): the question was put to the
+      // human; a caller that is not the human cannot answer it.
+      if (!humanPresentForCaller()) throw new Error(HUMAN_ONLY_ANSWER);
       await runsCore.replyToHumanInputRequest(args.runId, args.reply);
       return { success: true };
     },
@@ -1546,7 +1550,9 @@ export function setupIpcHandlers() {
       return { queue: container.resolve<ISessions>('sessions').listQueued(args.sessionId) };
     },
     'sessions:editQueued': async (_event, args) => {
-      container.resolve<ISessions>('sessions').editQueued(args.sessionId, args.queueId, args.message);
+      // VibeMind (human presence by origin): a caller that is not the human
+      // edits only an unattended entry (core sessions).
+      container.resolve<ISessions>('sessions').editQueued(args.sessionId, args.queueId, args.message, answeredByForCaller());
       return { success: true };
     },
     'sessions:removeQueued': async (_event, args) => {
@@ -1569,7 +1575,9 @@ export function setupIpcHandlers() {
       return { success: true, dequeued };
     },
     'sessions:resumeTurn': async (_event, args) => {
-      await container.resolve<ISessions>('sessions').resumeTurn(args.sessionId);
+      // VibeMind (human presence by origin): a caller that is not the human
+      // resumes only an unattended turn (core sessions).
+      await container.resolve<ISessions>('sessions').resumeTurn(args.sessionId, answeredByForCaller());
       return { success: true };
     },
     'sessions:setTitle': async (_event, args) => {
