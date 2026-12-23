@@ -5,9 +5,10 @@
 // mirrored – an alle Fenster gesendet (broadcastToWindows, spaces:events, power:caffeinateChanged);
 //            geht zusaetzlich an jede Einbettungs-Verbindung. turns:events: durable Ereignisse hier,
 //            die Text-Deltas kommen absenderbezogen ueber turns:subscribe.
+//            Davon nur fuer Menschen (EMBED_HUMAN_ONLY_PUSH): die Terminal-Ausgabe geht weder in der
+//            Einbettung noch im Live-Kanal des Servers (/events) an eine als Programm angemeldete
+//            Verbindung.
 // sender   – absenderbezogen (event.sender.send); erreicht die Einbettung ueber ihren eigenen Absender.
-//            Davon nur fuer Menschen (EMBED_HUMAN_ONLY_PUSH): die Terminal-Ausgabe geht nicht an
-//            eine als Programm angemeldete Verbindung.
 // window   – gehoert zu Rowboats eigenem Fenster (Menue, Quick-Ask, PTT, Deeplinks, Meeting-Popup,
 //            Updater, Browser-Bereich, Video-Popout) und geht nie an die Einbettung.
 

@@ -8,7 +8,7 @@ import type { SessionBusEvent } from '@x/shared/dist/sessions.js';
 import { WorkspaceChangeEvent } from '@x/shared/dist/workspace.js';
 import { z } from 'zod';
 import { extractBearer, findScopedKey, loadOrCreateServerKey, loadScopedKeys, tokenMatches } from './auth.js';
-import { currentPathPrefixes, runWithAuth } from './auth-context.js';
+import { announcedAsProgram, currentPathPrefixes, runWithAuth } from './auth-context.js';
 // The leaf module, not restricted-principal.js: this file must not load the core.
 import { HUMAN_ABSENT_HEADER } from '@x/core/dist/security/human-presence-header.js';
 import type { RpcHandlers } from './channels.js';
@@ -183,8 +183,9 @@ export async function createRowboatServer(opts: RowboatServerOptions): Promise<R
     // program — its runs are unattended and its answers delegated
     // (currentHumanPresent). Any such header counts, whatever its value or
     // spelling (empty, repeated); only its absence leaves the owner key the
-    // human. It only lowers; a scoped key is never the human anyway.
-    const unattended = c.req.header(HUMAN_ABSENT_HEADER) !== undefined;
+    // human. It only lowers; a scoped key is never the human anyway. The
+    // live channel (ws-hub.ts) reads it with the same helper.
+    const unattended = announcedAsProgram(c.req.header(HUMAN_ABSENT_HEADER));
     if (token && tokenMatches(token, key)) {
       // Fix round 1 (review I-1/I-2): the owner key may lower itself to a
       // restricted caller — the Electron main process does so for calls it

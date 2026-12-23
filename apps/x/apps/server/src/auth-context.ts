@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): new module (ticket #330, Task 17); human presence by origin (unattended, currentHumanPresent); active brand of the owner request (currentOrganisation).
+// Modified for VibeMind (Flissel/rowboat vibemind): new module (ticket #330, Task 17); human presence by origin (unattended, currentHumanPresent, announcedAsProgram); active brand of the owner request (currentOrganisation).
 // Which kind of key authenticated the request a handler is running for. The auth middleware
 // (server.ts) runs the rest of the request inside runWithAuth; handlers read currentAuthKind().
 // Outside a request (a direct call) it is null, which callers treat like a scoped key (fail closed).
@@ -38,6 +38,13 @@ export function runWithAuth<T>(kind: AuthKind, fn: () => T, scope?: AuthScope): 
 
 export function currentAuthKind(): AuthKind | null {
   return storage.getStore()?.kind ?? null;
+}
+
+// The one rule for reading x-rowboat-human (HUMAN_ABSENT_HEADER), for HTTP calls (server.ts) and
+// the live channel (ws-hub.ts): any such header, whatever its value or spelling (empty,
+// repeated), announces the caller as a program; only its absence leaves the owner key the human.
+export function announcedAsProgram(headerValue: string | string[] | undefined): boolean {
+  return headerValue !== undefined;
 }
 
 // A human is present only behind the owner key that did not announce itself as a program.
