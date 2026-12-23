@@ -1,20 +1,21 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): ?token= only for GET/HEAD, never for RPC POSTs (#330, fix round 2); auth kind for handlers (#330, Task 17); any x-rowboat-human header lowers the owner key (human presence by origin).
+// Modified for VibeMind (Flissel/rowboat vibemind): ?token= only for GET/HEAD, never for RPC POSTs (#330, fix round 2); auth kind for handlers (#330, Task 17); any x-rowboat-human header lowers the owner key (human presence by origin); header x-vibemind-organisation (active brand) for the owner key.
 import type { Server as HttpServer } from 'node:http';
 import os from 'node:os';
 import { createAdaptorServer } from '@hono/node-server';
 import { Hono } from 'hono';
-import type { TurnBusEvent } from '@x/shared/dist/turns.js';
+import { TurnOrganisation, type TurnBusEvent } from '@x/shared/dist/turns.js';
 import type { SessionBusEvent } from '@x/shared/dist/sessions.js';
 import { WorkspaceChangeEvent } from '@x/shared/dist/workspace.js';
 import { z } from 'zod';
 import { extractBearer, findScopedKey, loadOrCreateServerKey, loadScopedKeys, tokenMatches } from './auth.js';
-import { runWithAuth } from './auth-context.js';
+import { currentPathPrefixes, runWithAuth } from './auth-context.js';
 // The leaf module, not restricted-principal.js: this file must not load the core.
 import { HUMAN_ABSENT_HEADER } from '@x/core/dist/security/human-presence-header.js';
 import type { RpcHandlers } from './channels.js';
 import { loadServerConfig } from './config.js';
 import { acquireWorkdirLock } from './lock.js';
 import { createRpcRoutes } from './router.js';
+import { pathScopeRefusal } from './path-scope.js';
 import { createWorkspaceRoutes } from './workspace-route.js';
 import { createWsHub, type WsHub, type PushChannel } from './ws-hub.js';
 import { setCapabilityTransport } from './capabilities.js';
@@ -116,6 +117,20 @@ export function scopedRouteAllowed(method: string, rawPath: string, channels: st
   return channels.includes(channel);
 }
 
+// VibeMind (active brand): the surrounding app names its active brand in this
+// header; the core sets a tool's `marke` from it, so it never comes from a body.
+const ORGANISATION_HEADER = 'x-vibemind-organisation';
+const INVALID_ORGANISATION = Symbol('invalid organisation');
+
+// Absent: null (no active brand). Present: the brand, or INVALID_ORGANISATION
+// when it is empty after trimming, breaks the short-name rule, or came more than
+// once (repeated headers arrive joined with ", ", which the rule refuses).
+function organisationHeader(raw: string | undefined): string | null | typeof INVALID_ORGANISATION {
+  if (raw === undefined) return null;
+  const parsed = TurnOrganisation.safeParse(raw.trim());
+  return parsed.success ? parsed.data : INVALID_ORGANISATION;
+}
+
 /** Is the process answering on this port another rowboat-server? */
 async function isRowboatServer(port: number): Promise<boolean> {
   try {
@@ -176,7 +191,19 @@ export async function createRowboatServer(opts: RowboatServerOptions): Promise<R
       // forwards from the embed bridge (x-rowboat-principal: restricted).
       // A header can never raise a caller's rights.
       const restricted = c.req.header('x-rowboat-principal') === 'restricted';
-      await runWithAuth(restricted ? 'scoped' : 'owner', () => next(), { unattended });
+      if (restricted) {
+        // A lowered owner key carries no brand: its header is never looked at.
+        await runWithAuth('scoped', () => next(), { unattended });
+        return;
+      }
+      // VibeMind (active brand): only the full owner key may name the brand a
+      // run acts for; every other caller's header is never looked at.
+      const organisation = organisationHeader(c.req.header(ORGANISATION_HEADER));
+      if (organisation === INVALID_ORGANISATION) {
+        // The value is never echoed or logged.
+        return c.json({ error: { code: 'invalid_organisation', message: `invalid ${ORGANISATION_HEADER} header` } }, 400);
+      }
+      await runWithAuth('owner', () => next(), organisation ? { unattended, organisation } : { unattended });
       return;
     }
     const scoped = token ? findScopedKey(token, await loadScopedKeys(opts.workDir)) : null;
@@ -186,10 +213,17 @@ export async function createRowboatServer(opts: RowboatServerOptions): Promise<R
     if (!scopedRouteAllowed(c.req.method, new URL(c.req.url).pathname, scoped.channels)) {
       return c.json({ error: { code: 'forbidden', message: 'key not allowed for this route' } }, 403);
     }
-    await runWithAuth('scoped', () => next(), { unattended });
+    await runWithAuth('scoped', () => next(), { unattended, pathPrefixes: scoped.pathPrefixes });
   });
 
-  app.route('/', createRpcRoutes(opts.handlers));
+  // A scoped key with a path limit (path-scope.ts): every call is checked on
+  // its validated arguments against the key's folders before a handler runs.
+  app.route('/', createRpcRoutes(opts.handlers, {
+    authorizeCall: async (channel, args) => {
+      const prefixes = currentPathPrefixes();
+      return prefixes ? pathScopeRefusal(channel, args, prefixes, opts.workDir) : null;
+    },
+  }));
   app.route('/', createWorkspaceRoutes(opts.resolveWorkspacePath));
 
   const httpServer = createAdaptorServer({ fetch: app.fetch }) as HttpServer;

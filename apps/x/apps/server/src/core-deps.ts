@@ -21,7 +21,7 @@ import {
   workspaceOpTouchesProtected,
   type HumanWorkspaceOp,
 } from '@x/core/dist/config/human-config-writes.js';
-import { currentAuthKind, currentHumanPresent } from './auth-context.js';
+import { currentAuthKind, currentHumanPresent, currentOrganisation } from './auth-context.js';
 import {
   HUMAN_ONLY_ANSWER,
   RESTRICTED_GUARDED_CHANNELS,
@@ -180,6 +180,17 @@ async function workspaceWrite<T>(op: HumanWorkspaceOp, perform: () => Promise<T>
   return perform();
 }
 
+// VibeMind (active brand): the brand a run acts for comes only from the header
+// the full owner key sent (server.ts, auth-context.ts). An `organisation` in the
+// request body is always dropped, even if a schema let it through.
+function withRequestOrganisation<C extends Record<string, unknown>>(config: C): C & { organisation?: string } {
+  const result: Record<string, unknown> = { ...config };
+  delete result.organisation;
+  const organisation = currentOrganisation();
+  if (organisation) result.organisation = organisation;
+  return result as C & { organisation?: string };
+}
+
 // Canonical implementations of the exposed channels against the @x/core DI
 // container — the same thin pass-throughs Electron main registers in
 // apps/main/src/ipc.ts, minus the Electron event argument. As channels
@@ -204,10 +215,14 @@ export function createCoreRpcHandlers(opts?: { sessionsIndexReady?: Promise<void
     },
     'sessions:get': async (args) => sessions().getSession(args.sessionId),
     'sessions:getTurn': async (args) => sessions().getTurn(args.turnId),
-    // VibeMind (human presence by origin): whether the turn has a human comes
-    // from the caller (currentHumanPresent), never from the request.
+    // VibeMind: the brand comes only from the owner key's header
+    // (withRequestOrganisation); whether the turn has a human comes from the
+    // caller (currentHumanPresent), never from the request — set last.
     'sessions:sendMessage': async (args) =>
-      sessions().sendMessage(args.sessionId, args.input, { ...args.config, humanAvailable: currentHumanPresent() }),
+      sessions().sendMessage(args.sessionId, args.input, {
+        ...withRequestOrganisation(args.config),
+        humanAvailable: currentHumanPresent(),
+      }),
     'sessions:respondToPermission': async (args) => {
       await sessions().respondToPermission(args.turnId, args.toolCallId, args.decision, args.metadata, answeredBy());
       return { success: true };
@@ -1082,6 +1097,8 @@ export function createCoreRpcHandlers(opts?: { sessionsIndexReady?: Promise<void
 
 
     'mcp:executeTool': async (args) => {
+      // VibeMind: no run, so no brand — never pass `organisation` from the
+      // request; executeTool then removes `marke` for the trusted handover.
       return { result: await mcpCore.executeTool(args.serverName, args.toolName, args.input) };
     },
     'runs:create': async (args) => {
@@ -1118,9 +1135,12 @@ export function createCoreRpcHandlers(opts?: { sessionsIndexReady?: Promise<void
     // renderer reconciles via the sessions:events feed. Input-routing calls
     // settle with that advance's outcome (the renderer fire-and-forgets).
     'sessions:sendOrQueueMessage': async (args) => {
-      // VibeMind (human presence by origin): set by the server, never by the caller.
+      // VibeMind: the brand comes only from the owner key's header
+      // (withRequestOrganisation), human presence only from the caller
+      // (currentHumanPresent) — humanAvailable last, so nothing in the request
+      // can override it.
       return container.resolve<ISessions>('sessions').sendOrQueueMessage(args.sessionId, args.input, {
-        ...args.config,
+        ...withRequestOrganisation(args.config),
         humanAvailable: currentHumanPresent(),
       });
     },

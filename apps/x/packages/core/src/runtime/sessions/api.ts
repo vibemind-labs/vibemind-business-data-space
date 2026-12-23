@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E); respondToAskHuman answeredBy, editQueued editedBy, resumeTurn resumedBy (human presence by origin).
+// Modified for VibeMind (Flissel/rowboat vibemind): SendMessageConfig.channel pass-through (Teil E), SendMessageConfig.organisation (active brand); respondToAskHuman answeredBy, editQueued editedBy, resumeTurn resumedBy (human presence by origin).
 import type { z } from "zod";
 import type { UseCase } from "@x/shared/dist/analytics.js";
 import type { UserMessage } from "@x/shared/dist/message.js";
@@ -50,6 +50,11 @@ export interface SendMessageConfig {
     // when the message starts one: sendOrQueueMessage steering into a live
     // turn keeps that turn's own restriction.
     channel?: { readOnlyMcpTools: string[] };
+    // Modified for VibeMind (Flissel/rowboat vibemind): short name of the
+    // surrounding app's active brand. Lands on the turn only when the message
+    // starts one (steering into a live turn keeps that turn's brand); never
+    // inherited from an earlier turn of the session.
+    organisation?: string;
 }
 
 export interface ISessions {

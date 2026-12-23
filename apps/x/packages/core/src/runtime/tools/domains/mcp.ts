@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): executeMcpTool forwards ToolContext.trustedMcp to executeTool; addMcpServer writes a stdio entry only with ToolContext.humanApproved (#330 Task 17); entries reach the model only with secret values hidden (error texts already arrive cleaned from mcp.ts), and hidden placeholders are never written back (mcp/verdeckt.ts).
+// Modified for VibeMind (Flissel/rowboat vibemind): executeMcpTool forwards ToolContext.trustedMcp to executeTool and ToolContext.organisation (executeTool sets the handover's marke from it); addMcpServer writes a stdio entry only with ToolContext.humanApproved (#330 Task 17); entries reach the model only with secret values hidden (error texts already arrive cleaned from mcp.ts), and hidden placeholders are never written back (mcp/verdeckt.ts).
 // Builtin tools: mcp domain. Entries moved VERBATIM from the historical
 // monolith — the merge order in ../builtin-tools.ts preserves the original
 // catalog key order (provider-payload bytes; see the key-order test there).
@@ -134,11 +134,17 @@ export const mcpTools: z.infer<typeof BuiltinToolsSchema> = {
             try {
                 // VibeMind: a prompt-free (trusted) call connects only if the
                 // entry used now still has the checked URL (mcp.ts executeTool).
+                // The handover's `marke` comes from the run, not the model:
+                // only the run's brand is handed on, executeTool sets or
+                // removes `marke` on the entry it resolves.
                 const result = await executeTool(
                     serverName,
                     toolName,
                     args,
-                    ctx?.trustedMcp ? { vertraut: ctx.trustedMcp } : {},
+                    {
+                        ...(ctx?.trustedMcp ? { vertraut: ctx.trustedMcp } : {}),
+                        ...(ctx?.organisation ? { organisation: ctx.organisation } : {}),
+                    },
                 );
                 return {
                     success: true,

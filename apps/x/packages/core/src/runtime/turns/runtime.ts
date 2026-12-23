@@ -3,10 +3,11 @@
 // no classifier) — Teil E. Trusted MCP calls (checker trustedMcp) are logged
 // on the invocation and bound to the executed entry. Human-only requests
 // (protected paths, ticket #330) skip the classifier; only a human's allow
-// marks the execution humanApproved. Turns without a human are never offered
-// (and never execute) the built-in browser (human-present-tools), nor the
-// built-in shell and coding agents unless they are a desktop chat's child
-// (shell-lock); no turn is offered launch-code-task.
+// marks the execution humanApproved. The turn's active brand
+// (config.organisation) reaches every executing tool. Turns without a human
+// are never offered (and never execute) the built-in browser
+// (human-present-tools), nor the built-in shell and coding agents unless they
+// are a desktop chat's child (shell-lock); no turn is offered launch-code-task.
 import { z } from "zod";
 import type { TurnAnalytics } from "@x/shared/dist/analytics.js";
 import {
@@ -250,6 +251,10 @@ export class TurnRuntime implements ITurnRuntime {
                               readOnlyMcpTools: [...channel.readOnlyMcpTools],
                           },
                       }),
+                // VibeMind: the active brand; the schema checks the short name.
+                ...(input.config.organisation === undefined
+                    ? {}
+                    : { organisation: input.config.organisation }),
                 ...(input.config.sandbox === undefined
                     ? {}
                     : { sandbox: input.config.sandbox }),
@@ -1249,6 +1254,7 @@ class TurnAdvance {
         let settled: z.infer<typeof ToolResultData>;
         try {
             const channel = this.definition.config.channel;
+            const organisation = this.definition.config.organisation;
             const scope = this.definition.config.sandbox;
             // A child spawned from a desktop user chat is treated like it.
             const desktopChild =
@@ -1282,6 +1288,7 @@ class TurnAdvance {
                 toolCallId: tc.toolCallId,
                 signal: this.signal,
                 ...(channel ? { channel } : {}),
+                ...(organisation ? { organisation } : {}),
                 ...(desktopUserTurn ? {} : { autorunContentForbidden: true }),
                 ...(sandboxed
                     ? {

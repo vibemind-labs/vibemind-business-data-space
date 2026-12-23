@@ -1444,6 +1444,8 @@ export function setupIpcHandlers() {
       return mcpCore.listTools(args.serverName, args.cursor);
     },
     'mcp:executeTool': async (_event, args) => {
+      // VibeMind: no run, so no brand — never pass `organisation` from the
+      // request; executeTool then removes `marke` for the trusted handover.
       return { result: await mcpCore.executeTool(args.serverName, args.toolName, args.input) };
     },
     'runs:create': async (_event, args) => {

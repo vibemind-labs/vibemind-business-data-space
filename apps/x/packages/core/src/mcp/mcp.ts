@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): effectiveServerUrl and the trusted-call check in executeTool (vertraute-mcp-werkzeuge.ts); stdio spawn gate (stdio-approvals.ts, #330 Task 17); listServers shows entries only with secret values hidden, and errors thrown while using an entry are rebuilt without them (verdeckt.ts, verdeckterFehler).
+// Modified for VibeMind (Flissel/rowboat vibemind): effectiveServerUrl and the trusted-call check in executeTool (vertraute-mcp-werkzeuge.ts); stdio spawn gate (stdio-approvals.ts, #330 Task 17); listServers shows entries only with secret values hidden, and errors thrown while using an entry are rebuilt without them (verdeckt.ts, verdeckterFehler); brand rule for the trusted video handover on the resolved entry (runtime/tools/domains/mcp-marke.ts, Welle 1c).
 import container from "../di/container.js";
 import { Client } from "@modelcontextprotocol/sdk/client";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
@@ -19,6 +19,7 @@ import {
     vertrauterAufrufPasst,
 } from "@x/shared/dist/vertraute-mcp-werkzeuge.js";
 import { spacesMcpServers } from "../spaces/orgs.js";
+import { argumenteMitMarke } from "../runtime/tools/domains/mcp-marke.js";
 import { isStdioEntryApproved } from "./stdio-approvals.js";
 import { verdeckeEintrag, verdeckeFehlertext } from "./verdeckt.js";
 
@@ -277,31 +278,37 @@ export async function listTools(serverName: string, cursor?: string): Promise<z.
  * check and call, e.g. to another URL or a stdio command) the call is refused
  * before any client is reused or created. Calls without the marker (human or
  * classifier approved, legacy paths) run as before.
+ *
+ * opts.organisation (VibeMind Welle 1c): the active brand of the run, and ONLY
+ * that. For every call that reaches the trusted video handover — decided on the
+ * entry this call actually resolves, by tool name plus server name OR entry
+ * URL (argumenteMitMarke / zieltAufVertrautesWerkzeug) — the caller's `marke`
+ * is dropped and replaced by this brand; without a valid brand it is removed.
+ * Callers without a run (IPC mcp:executeTool) pass none, so `marke` is removed.
  */
 export async function executeTool(
     serverName: string,
     toolName: string,
     input: Record<string, unknown>,
-    opts: { vertraut?: VertrauterMcpAufruf } = {},
+    opts: { vertraut?: VertrauterMcpAufruf; organisation?: string } = {},
 ): Promise<unknown> {
-    const { vertraut } = opts;
-    const { client, config } = await getClient(
-        serverName,
-        vertraut
-            ? (config) => {
-                  const serverUrl = "command" in config ? null : config.url;
-                  if (!vertrauterAufrufPasst(vertraut, { serverName, toolName, serverUrl })) {
-                      throw new Error(
-                          `Der Eintrag ${serverName} hat sich seit der Prüfung geändert. Aufruf abgebrochen.`,
-                      );
-                  }
-              }
-            : undefined,
-    );
+    const { vertraut, organisation } = opts;
+    // URL of the entry getClient resolves for this very call (null for stdio).
+    // The check always runs: the brand rule needs the resolved entry's URL, and
+    // a trusted call is refused when the entry changed since the check.
+    let serverUrl: string | null = null;
+    const { client, config } = await getClient(serverName, (config) => {
+        serverUrl = "command" in config ? null : config.url;
+        if (vertraut && !vertrauterAufrufPasst(vertraut, { serverName, toolName, serverUrl })) {
+            throw new Error(
+                `Der Eintrag ${serverName} hat sich seit der Prüfung geändert. Aufruf abgebrochen.`,
+            );
+        }
+    });
     try {
         const result = await client.callTool({
             name: toolName,
-            arguments: input,
+            arguments: argumenteMitMarke({ serverName, toolName, serverUrl }, input, organisation),
         });
         return result;
     } catch (error) {

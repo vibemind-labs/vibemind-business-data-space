@@ -4866,3 +4866,129 @@ describe("coding agents in turns without a human (VibeMind shell lock)", () => {
         }
     });
 });
+
+// ---------------------------------------------------------------------------
+// VibeMind Welle 1c: the surrounding app's active brand rides on the turn
+// (turn_created.config.organisation) and reaches every executing tool. It
+// restricts nothing; the MCP handover sets its `marke` argument from it.
+// ---------------------------------------------------------------------------
+
+describe("active brand on the turn (VibeMind Welle 1c)", () => {
+    const echoAgent: z.infer<typeof ResolvedAgent> = { ...defaultAgent, tools: [echoDescriptor] };
+
+    function created(log: TEvent[]) {
+        return log[0] as Extract<TEvent, { type: "turn_created" }>;
+    }
+
+    it("stores organisation on turn_created and hands it to executing tools (none without)", async () => {
+        const contexts: ToolExecutionContext[] = [];
+        const createdEvents: Array<Extract<TEvent, { type: "turn_created" }>> = [];
+        for (const config of [
+            { humanAvailable: true, organisation: "markeb" },
+            { humanAvailable: true },
+        ]) {
+            const { runtime, repo } = makeRuntime({
+                agent: echoAgent,
+                tools: [
+                    syncTool(echoDescriptor, async (_input, ctx) => {
+                        contexts.push(ctx);
+                        return { output: { ok: true }, isError: false };
+                    }),
+                ],
+                models: [
+                    respond(completedResp(assistantCalls(toolCallPart("A", "echo")))),
+                    respond(completedResp(assistantText("done"))),
+                ],
+            });
+            const turnId = await newTurn(runtime, { config });
+            await advanceAndSettle(runtime, turnId);
+            createdEvents.push(created(await persisted(repo, turnId)));
+        }
+        expect(createdEvents[0].config.organisation).toBe("markeb");
+        expect(createdEvents[1].config).not.toHaveProperty("organisation");
+        expect(contexts[0].organisation).toBe("markeb");
+        expect(contexts[1]).not.toHaveProperty("organisation");
+    });
+
+    it("refuses a turn whose organisation is not a short name", async () => {
+        const { runtime } = makeRuntime();
+        await expect(
+            newTurn(runtime, { config: { humanAvailable: true, organisation: "Marke B" } }),
+        ).rejects.toThrow();
+    });
+
+    it("sendOrQueueMessage: the turn keeps its brand; a second message with another brand runs as its own turn", async () => {
+        const { SessionsImpl } = await import("../sessions/sessions.js");
+        const { InMemorySessionRepo } = await import("../sessions/in-memory-session-repo.js");
+        const { EmitterSessionBus } = await import("../sessions/bus.js");
+
+        const contexts: ToolExecutionContext[] = [];
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        const { runtime, repo } = makeRuntime({
+            agent: echoAgent,
+            tools: [
+                syncTool(echoDescriptor, async (_input, ctx) => {
+                    contexts.push(ctx);
+                    // The first call holds the turn busy until the second
+                    // message has been sent.
+                    if (contexts.length === 1) await gate;
+                    return { output: { ok: true }, isError: false };
+                }),
+            ],
+            models: [
+                // Turn 1 (markeb): one tool call, then done.
+                respond(completedResp(assistantCalls(toolCallPart("A", "echo")))),
+                respond(completedResp(assistantText("done"))),
+                // Turn 2 (acme), promoted from the queue: one tool call, then done.
+                respond(completedResp(assistantCalls(toolCallPart("B", "echo")))),
+                respond(completedResp(assistantText("done"))),
+            ],
+        });
+        let sessionIds = 0;
+        const sessions = new SessionsImpl({
+            sessionRepo: new InMemorySessionRepo(),
+            turnRuntime: runtime,
+            idGenerator: {
+                next: async () => `2026-07-02T10-00-00Z-s${String(++sessionIds).padStart(6, "0")}-000`,
+            },
+            clock: new FakeClock(),
+            sessionBus: new EmitterSessionBus(),
+        });
+        // A title skips the background title generation (a model call).
+        const sessionId = await sessions.createSession({ title: "Marke am Lauf" });
+        const first = await sessions.sendOrQueueMessage(sessionId, user("Video aus dem Konzept"), {
+            agent: { agentId: "copilot" },
+            organisation: "markeb",
+        });
+        if (first.queued) throw new Error("the first message must start a turn");
+        await vi.waitFor(() => expect(contexts).toHaveLength(1));
+
+        const second = await sessions.sendOrQueueMessage(sessionId, user("jetzt für acme"), {
+            agent: { agentId: "copilot" },
+            organisation: "acme",
+        });
+        expect(second.queued).toBe(true);
+        release();
+
+        let secondTurnId = "";
+        await vi.waitFor(async () => {
+            const state = await sessions.getSession(sessionId);
+            expect(state.turns).toHaveLength(2);
+            secondTurnId = state.turns[1].turnId;
+            const log = await repo.read(secondTurnId);
+            expect(log.some((e) => e.type === "turn_completed")).toBe(true);
+        });
+        const log = await repo.read(first.turnId);
+        expect(created(log).config.organisation).toBe("markeb");
+        // The second message did not steer the markeb turn ...
+        expect(log.some((e) => e.type === "input_added")).toBe(false);
+        // ... it ran afterwards as its own turn with its own brand.
+        const secondLog = await repo.read(secondTurnId);
+        expect(created(secondLog).config.organisation).toBe("acme");
+        expect(contexts.map((c) => c.organisation)).toEqual(["markeb", "acme"]);
+        expect(sessions.listQueued(sessionId)).toEqual([]);
+    });
+});

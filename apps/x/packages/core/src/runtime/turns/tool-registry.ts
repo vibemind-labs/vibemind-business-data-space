@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): ToolExecutionContext.channel (Teil E), .trustedMcp, .humanApproved (#330), .humanAvailable, .shellLocked (shell and coding-agent lock).
+// Modified for VibeMind (Flissel/rowboat vibemind): ToolExecutionContext.channel (Teil E), .organisation, .trustedMcp, .humanApproved (#330), .humanAvailable, .shellLocked (shell and coding-agent lock).
 import type { z } from "zod";
 import type { VertrauterMcpAufruf } from "@x/shared/dist/vertraute-mcp-werkzeuge.js";
 import type {
@@ -20,6 +20,9 @@ export interface ToolExecutionContext {
     // Modified for VibeMind (Flissel/rowboat vibemind): the turn's
     // config.channel for channel-origin turns (Teil E); absent otherwise.
     channel?: { readOnlyMcpTools: string[] };
+    // Modified for VibeMind (Flissel/rowboat vibemind): the turn's
+    // config.organisation (active brand short name); absent otherwise.
+    organisation?: string;
     // True unless the turn is a desktop user chat: write tools then refuse
     // to introduce autorun content (knowledge/autorun-write-check.ts).
     autorunContentForbidden?: boolean;
