@@ -6,6 +6,7 @@ import { Readable, type Duplex } from 'node:stream';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import { z } from 'zod';
+import { isEmbedHumanOnlyPush } from '@x/shared/dist/embed-channels.js';
 import { extractBearer, tokenMatches } from './auth.js';
 
 // VibeMind-Einbettung (Spec vibemind-os 2026-10-17-rowboat-einbettung): ein lokaler Zugang, ueber
@@ -13,7 +14,8 @@ import { extractBearer, tokenMatches } from './auth.js';
 // IPC-Handler aufruft. Nur 127.0.0.1, Token pro Start, erste Nachricht = hello. Der Kern hier
 // kennt kein Electron; apps/main/src/embed-host.ts verdrahtet ihn mit der Handler-Tabelle.
 // Modified for VibeMind (Flissel/rowboat vibemind): hello mit unattended, EmbedSender.unattended
-// (Mensch-dabei nach Herkunft); welcome bestaetigt die Anmeldung mit unattended: true.
+// (Mensch-dabei nach Herkunft); welcome bestaetigt die Anmeldung mit unattended: true;
+// Terminal-Ausgabe (EMBED_HUMAN_ONLY_PUSH) geht nicht an als Programm angemeldete Verbindungen.
 
 export const EMBED_PROTOCOL_VERSION = 1;
 export const EMBED_MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
@@ -340,12 +342,18 @@ export async function startEmbedBridge(opts: EmbedBridgeOptions): Promise<EmbedB
       return port;
     },
     broadcast(channel, payload) {
-      for (const c of connections) c.sender.send(channel, payload);
+      const humanOnly = isEmbedHumanOnlyPush(channel);
+      for (const c of connections) {
+        if (humanOnly && c.sender.unattended) continue;
+        c.sender.send(channel, payload);
+      }
     },
     broadcastExcept(channel, payload, except) {
+      const humanOnly = isEmbedHumanOnlyPush(channel);
       let n = 0;
       for (const c of connections) {
         if (c.sender === except || c.sender.isDestroyed()) continue;
+        if (humanOnly && c.sender.unattended) continue;
         c.sender.send(channel, payload);
         n++;
       }

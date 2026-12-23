@@ -256,6 +256,48 @@ describe('Einbettungszugang: Anmeldung als Programm', () => {
     expect(welcome.type).toBe('welcome')
     expect(Object.keys(welcome)).not.toContain('unattended')
   })
+  // Terminal-Ausgabe (terminal:data, terminal:exit) gehoert zu dem Terminal, das ein Mensch geoeffnet
+  // hat: eine als Programm angemeldete Verbindung bekommt sie nicht; andere gespiegelte Kanaele schon.
+  async function menschUndProgramm() {
+    const seen: EmbedSender[] = []
+    const { b } = await bridge({ invoke: async (_c, s) => { seen.push(s); return null } })
+    const mensch = client(b); await mensch.opened
+    mensch.send({ type: 'hello', v: 1, token: TOKEN })
+    expect((await mensch.next()).type).toBe('welcome')
+    const programm = client(b); await programm.opened
+    programm.send({ type: 'hello', v: 1, token: TOKEN, unattended: true })
+    expect((await programm.next()).type).toBe('welcome')
+    return { b, seen, mensch, programm }
+  }
+  it('broadcast: terminal:data und terminal:exit erreichen nur die nicht angemeldete Verbindung', async () => {
+    const { b, mensch, programm } = await menschUndProgramm()
+    b.broadcast('terminal:data', { id: 't', data: 'geheim' })
+    b.broadcast('terminal:exit', { id: 't', exitCode: 0 })
+    b.broadcast('sessions:events', { x: 1 })
+    expect(await mensch.next()).toEqual({ type: 'push', channel: 'terminal:data', payload: { id: 't', data: 'geheim' } })
+    expect(await mensch.next()).toEqual({ type: 'push', channel: 'terminal:exit', payload: { id: 't', exitCode: 0 } })
+    expect(await mensch.next()).toEqual({ type: 'push', channel: 'sessions:events', payload: { x: 1 } })
+    // Waere die Terminal-Ausgabe durchgesickert, kaeme sie hier vor sessions:events.
+    expect(await programm.next()).toEqual({ type: 'push', channel: 'sessions:events', payload: { x: 1 } })
+  })
+  it('broadcastExcept: ueberspringt Terminal-Ausgabe fuer die angemeldete Verbindung und zaehlt nur echte Empfaenger', async () => {
+    const { b, seen, mensch, programm } = await menschUndProgramm()
+    // Dritte Verbindung (Mensch), deren Absender als except dient.
+    const dritte = client(b); await dritte.opened
+    dritte.send({ type: 'hello', v: 1, token: TOKEN })
+    expect((await dritte.next()).type).toBe('welcome')
+    dritte.send({ type: 'invoke', id: 1, channel: 'workspace:exists', args: null })
+    expect((await dritte.next()).id).toBe(1)
+    const except = seen[0]!
+    expect(b.broadcastExcept('terminal:data', { id: 't', data: 'x' }, except)).toBe(1)
+    expect(b.broadcastExcept('sessions:events', { y: 2 }, except)).toBe(2)
+    expect(await mensch.next()).toEqual({ type: 'push', channel: 'terminal:data', payload: { id: 't', data: 'x' } })
+    expect(await mensch.next()).toEqual({ type: 'push', channel: 'sessions:events', payload: { y: 2 } })
+    expect(await programm.next()).toEqual({ type: 'push', channel: 'sessions:events', payload: { y: 2 } })
+    // Der Absender von except bekommt nichts: das naechste ist die Antwort auf seinen eigenen Aufruf.
+    dritte.send({ type: 'invoke', id: 2, channel: 'workspace:exists', args: null })
+    expect((await dritte.next()).id).toBe(2)
+  })
   it('unattended, das kein Wahrheitswert ist, schliesst mit 4401', async () => {
     const { b, calls } = await bridge()
     const c = client(b); await c.opened
