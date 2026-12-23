@@ -13,17 +13,15 @@ import { watcher as watcherCore, workspace } from '@x/core';
 import { WorkDir } from '@x/core/dist/config/config.js';
 import { workspace as workspaceShared } from '@x/shared';
 import * as mcpCore from '@x/core/dist/mcp/mcp.js';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { applyHumanWorkspaceOp } from '@x/core/dist/config/human-config-writes.js';
 import {
   RESTRICTED_REFUSAL,
   restrictedCallRefused,
   restrictedResult,
   originIsRestricted,
-  answeredByForOrigin,
   forwardHeadersForOrigin,
-  type CallerOrigin,
 } from '@x/core/dist/security/restricted-principal.js';
+import { answeredByForCaller, humanPresentForCaller, ipcOrigin, type IpcOrigin } from './ipc-origin.js';
 // VibeMind (#330, Task 17 fix round 2): one resolution for the shell:*
 // channels and the restricted-caller gate.
 import { resolveShellPath } from '@x/core/dist/workspace/shell-path.js';
@@ -404,23 +402,8 @@ export function listInvokeChannels(): InvokeChannels[] {
 }
 
 // VibeMind (ticket #330, Task 17 fix round 1): who called the handler running
-// now. 'embed' = the embed bridge (embed-host.ts): its token sits in
-// embed.json and is also used by other local programs (the rowboat-ui access
-// for agents). Handlers read it with currentIpcOrigin().
-// Fix round 2 (review m-5): every handler runs inside invokeIpcChannel, which
-// always sets the origin.
-// Fix round 3 (operator decision 19.11.2026): whether the embed is restricted
-// is core's EMBED_IS_TRUSTED (security/restricted-principal.ts, true for now:
-// the embed is treated as the renderer). A handler reached outside
-// invokeIpcChannel has no recorded origin ('unknown') and stays restricted.
-type IpcOrigin = 'renderer' | 'embed';
-const ipcOrigin = new AsyncLocalStorage<IpcOrigin>();
-function currentIpcOrigin(): CallerOrigin {
-  return ipcOrigin.getStore() ?? 'unknown';
-}
-function answeredByForCaller(): 'human' | 'delegated' {
-  return answeredByForOrigin(currentIpcOrigin());
-}
+// now — see ipc-origin.ts (moved there for human presence by origin, so the
+// spaces handlers can read it without importing this file).
 
 export async function invokeIpcChannel(
   channel: string,
@@ -1551,11 +1534,13 @@ export function setupIpcHandlers() {
     'sessions:getTurn': async (_event, args) => {
       return container.resolve<ISessions>('sessions').getTurn(args.turnId);
     },
+    // VibeMind (human presence by origin): whether the turn has a human comes
+    // from the caller's origin (ipc-origin.ts), never from the request.
     'sessions:sendMessage': async (_event, args) => {
-      return container.resolve<ISessions>('sessions').sendMessage(args.sessionId, args.input, args.config);
+      return container.resolve<ISessions>('sessions').sendMessage(args.sessionId, args.input, { ...args.config, humanAvailable: humanPresentForCaller() });
     },
     'sessions:sendOrQueueMessage': async (_event, args) => {
-      return container.resolve<ISessions>('sessions').sendOrQueueMessage(args.sessionId, args.input, args.config);
+      return container.resolve<ISessions>('sessions').sendOrQueueMessage(args.sessionId, args.input, { ...args.config, humanAvailable: humanPresentForCaller() });
     },
     'sessions:listQueued': async (_event, args) => {
       return { queue: container.resolve<ISessions>('sessions').listQueued(args.sessionId) };
@@ -1575,7 +1560,8 @@ export function setupIpcHandlers() {
       return { success: true };
     },
     'sessions:respondToAskHuman': async (_event, args) => {
-      await container.resolve<ISessions>('sessions').respondToAskHuman(args.turnId, args.toolCallId, args.answer);
+      // VibeMind: a caller that is not the human is refused (core sessions).
+      await container.resolve<ISessions>('sessions').respondToAskHuman(args.turnId, args.toolCallId, args.answer, answeredByForCaller());
       return { success: true };
     },
     'sessions:stopTurn': async (_event, args) => {
@@ -3051,7 +3037,8 @@ export function setupIpcHandlers() {
         const text = links.length > 0 ? `${args.text} ${todoLinksToText(links)}` : args.text;
         const item = await addTodoItem(text);
         if (args.run || item.delegated) {
-          void runTodoItem(item.key, undefined, { model: args.model, autoPermission: args.permissionMode !== 'manual', code: args.code }).catch(() => {});
+          // VibeMind (human presence by origin): attended only for the human.
+          void runTodoItem(item.key, undefined, { model: args.model, autoPermission: args.permissionMode !== 'manual', code: args.code, humanAvailable: humanPresentForCaller() }).catch(() => {});
         }
         todoBus.publish({ type: 'list_changed' });
         return { success: true };
@@ -3061,7 +3048,7 @@ export function setupIpcHandlers() {
     },
     'todo:runItem': async (_event, args) => {
       try {
-        void runTodoItem(args.key, args.context, { model: args.model, autoPermission: args.permissionMode !== 'manual' }).catch(() => {});
+        void runTodoItem(args.key, args.context, { model: args.model, autoPermission: args.permissionMode !== 'manual', humanAvailable: humanPresentForCaller() }).catch(() => {});
         return { success: true };
       } catch (err) {
         return { success: false, error: err instanceof Error ? err.message : String(err) };
@@ -3122,7 +3109,8 @@ export function setupIpcHandlers() {
     },
     'todo:startChat': async (_event, args) => {
       try {
-        const result = await startHomeChat(args.text);
+        // VibeMind (human presence by origin): as todo:addItem.
+        const result = await startHomeChat(args.text, { humanAvailable: humanPresentForCaller() });
         return result.sessionId
           ? { success: true, sessionId: result.sessionId }
           : { success: false, error: result.error ?? 'Failed to start chat' };
@@ -3134,7 +3122,7 @@ export function setupIpcHandlers() {
       try {
         const links = await importTodoAttachments(args.attachments ?? []);
         const message = links.length > 0 ? `${args.message}\n\nAttached: ${todoLinksToText(links)}` : args.message;
-        void replyHomeChat(args.sessionId, message, { model: args.model, autoPermission: args.permissionMode !== 'manual' }).catch(() => {});
+        void replyHomeChat(args.sessionId, message, { model: args.model, autoPermission: args.permissionMode !== 'manual', humanAvailable: humanPresentForCaller() }).catch(() => {});
         return { success: true };
       } catch (err) {
         return { success: false, error: err instanceof Error ? err.message : String(err) };
@@ -3151,7 +3139,7 @@ export function setupIpcHandlers() {
         const child = await addTodoSubItem(args.parentKey, text);
         if (!child) return { success: false, error: 'Parent not found' };
         if (args.run || child.delegated) {
-          void runTodoItem(child.key, undefined, { model: args.model, autoPermission: args.permissionMode !== 'manual' }).catch(() => {});
+          void runTodoItem(child.key, undefined, { model: args.model, autoPermission: args.permissionMode !== 'manual', humanAvailable: humanPresentForCaller() }).catch(() => {});
         }
         todoBus.publish({ type: 'list_changed' });
         return { success: true };
@@ -3166,7 +3154,7 @@ export function setupIpcHandlers() {
       try {
         const links = await importTodoAttachments(args.attachments ?? []);
         const message = links.length > 0 ? `${args.message}\n\nAttached: ${todoLinksToText(links)}` : args.message;
-        void commentOnTodoItem(args.key, message, { model: args.model, autoPermission: args.permissionMode !== 'manual' }).catch(() => {});
+        void commentOnTodoItem(args.key, message, { model: args.model, autoPermission: args.permissionMode !== 'manual', humanAvailable: humanPresentForCaller() }).catch(() => {});
         return { success: true };
       } catch (err) {
         return { success: false, error: err instanceof Error ? err.message : String(err) };

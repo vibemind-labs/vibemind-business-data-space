@@ -199,6 +199,49 @@ describe('Einbettungszugang: Absender und Push', () => {
   })
 })
 
+// Anmeldung als Programm (Mensch-dabei nach Herkunft): hello mit unattended: true legt pro Verbindung
+// fest, dass kein Mensch dahinter steht. Ohne das Feld bleibt alles wie bisher; ein spaeteres hello
+// aendert nichts.
+describe('Einbettungszugang: Anmeldung als Programm', () => {
+  async function senderNach(hello: Msg, danach?: Msg) {
+    const seen: EmbedSender[] = []
+    const { b } = await bridge({ invoke: async (_c, s) => { seen.push(s); return null } })
+    const c = client(b); await c.opened
+    c.send(hello)
+    expect((await c.next()).type).toBe('welcome')
+    if (danach) c.send(danach)
+    c.send({ type: 'invoke', id: 1, channel: 'workspace:exists', args: null })
+    expect((await c.next()).id).toBe(1)
+    return seen[0]!
+  }
+  it('hello mit unattended: true ergibt einen Absender mit unattended === true', async () => {
+    expect((await senderNach({ type: 'hello', v: 1, token: TOKEN, unattended: true })).unattended).toBe(true)
+  })
+  it('hello ohne das Feld ergibt unattended === false', async () => {
+    expect((await senderNach({ type: 'hello', v: 1, token: TOKEN })).unattended).toBe(false)
+  })
+  it('hello mit unattended: false ergibt unattended === false', async () => {
+    expect((await senderNach({ type: 'hello', v: 1, token: TOKEN, unattended: false })).unattended).toBe(false)
+  })
+  it('ein spaeteres hello aendert die Anmeldung nicht', async () => {
+    expect((await senderNach(
+      { type: 'hello', v: 1, token: TOKEN },
+      { type: 'hello', v: 1, token: TOKEN, unattended: true },
+    )).unattended).toBe(false)
+    expect((await senderNach(
+      { type: 'hello', v: 1, token: TOKEN, unattended: true },
+      { type: 'hello', v: 1, token: TOKEN, unattended: false },
+    )).unattended).toBe(true)
+  })
+  it('unattended, das kein Wahrheitswert ist, schliesst mit 4401', async () => {
+    const { b, calls } = await bridge()
+    const c = client(b); await c.opened
+    c.send({ type: 'hello', v: 1, token: TOKEN, unattended: 'ja' })
+    expect(await c.closed).toBe(EMBED_CLOSE_UNAUTHORIZED)
+    expect(calls).toEqual([])
+  })
+})
+
 describe('Einbettungszugang: Schliessen und Fehlerpfade', () => {
   it('close() endet zuegig, auch mit unangemeldeter Verbindung', async () => {
     const { b } = await bridge({ helloTimeoutMs: 60_000 })

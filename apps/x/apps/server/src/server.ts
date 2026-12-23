@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): ?token= only for GET/HEAD, never for RPC POSTs (#330, fix round 2); auth kind for handlers (#330, Task 17).
+// Modified for VibeMind (Flissel/rowboat vibemind): ?token= only for GET/HEAD, never for RPC POSTs (#330, fix round 2); auth kind for handlers (#330, Task 17); x-rowboat-human: absent (human presence by origin).
 import type { Server as HttpServer } from 'node:http';
 import os from 'node:os';
 import { createAdaptorServer } from '@hono/node-server';
@@ -9,6 +9,8 @@ import { WorkspaceChangeEvent } from '@x/shared/dist/workspace.js';
 import { z } from 'zod';
 import { extractBearer, findScopedKey, loadOrCreateServerKey, loadScopedKeys, tokenMatches } from './auth.js';
 import { runWithAuth } from './auth-context.js';
+// The leaf module, not restricted-principal.js: this file must not load the core.
+import { HUMAN_ABSENT_HEADER, HUMAN_ABSENT_VALUE } from '@x/core/dist/security/human-presence-header.js';
 import type { RpcHandlers } from './channels.js';
 import { loadServerConfig } from './config.js';
 import { acquireWorkdirLock } from './lock.js';
@@ -162,13 +164,18 @@ export async function createRowboatServer(opts: RowboatServerOptions): Promise<R
     const token = extractBearer(c.req.header('authorization'), readOnly ? c.req.query('token') : null);
     // VibeMind (#330, Task 17): the handlers see which kind of key this was
     // (auth-context.ts); only the owner key is a human write path.
+    // Human presence by origin: x-rowboat-human: absent announces the caller
+    // as a program — its runs are unattended and its answers delegated
+    // (currentHumanPresent). It only lowers; for a scoped key it changes
+    // nothing, a scoped key is never the human anyway.
+    const unattended = c.req.header(HUMAN_ABSENT_HEADER) === HUMAN_ABSENT_VALUE;
     if (token && tokenMatches(token, key)) {
       // Fix round 1 (review I-1/I-2): the owner key may lower itself to a
       // restricted caller — the Electron main process does so for calls it
       // forwards from the embed bridge (x-rowboat-principal: restricted).
       // A header can never raise a caller's rights.
       const restricted = c.req.header('x-rowboat-principal') === 'restricted';
-      await runWithAuth(restricted ? 'scoped' : 'owner', () => next());
+      await runWithAuth(restricted ? 'scoped' : 'owner', () => next(), { unattended });
       return;
     }
     const scoped = token ? findScopedKey(token, await loadScopedKeys(opts.workDir)) : null;
@@ -178,7 +185,7 @@ export async function createRowboatServer(opts: RowboatServerOptions): Promise<R
     if (!scopedRouteAllowed(c.req.method, new URL(c.req.url).pathname, scoped.channels)) {
       return c.json({ error: { code: 'forbidden', message: 'key not allowed for this route' } }, 403);
     }
-    await runWithAuth('scoped', () => next());
+    await runWithAuth('scoped', () => next(), { unattended });
   });
 
   app.route('/', createRpcRoutes(opts.handlers));
