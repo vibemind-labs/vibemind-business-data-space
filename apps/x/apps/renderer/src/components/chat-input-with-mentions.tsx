@@ -195,6 +195,61 @@ function compactWorkDirPath(path: string) {
   return path.replace(/^\/Users\/[^/]+/, '~')
 }
 
+// Pasted clipboard images have no file path, so they are written into the
+// workspace under uploads/<random>/<name> and attached by that relative path.
+const PASTED_IMAGE_EXTENSIONS: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/bmp': 'bmp',
+  'image/svg+xml': 'svg',
+}
+// Screenshots arrive from the clipboard under this generic name.
+const GENERIC_PASTED_IMAGE_NAME = 'image.png'
+const MAX_UPLOAD_NAME_LENGTH = 120
+const UPLOAD_SEGMENT_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
+const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
+const DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]'
+
+function pad2(value: number) {
+  return String(value).padStart(2, '0')
+}
+
+function sanitizeUploadName(name: string, fallback: string) {
+  const last = name.split(/[\\/]/).pop() ?? ''
+  const cleaned = last.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, MAX_UPLOAD_NAME_LENGTH)
+  // Never empty, and never "." / ".." (would escape the upload folder).
+  return cleaned && !/^\.+$/.test(cleaned) ? cleaned : fallback
+}
+
+function pastedImageName(file: File, index: number, now: Date) {
+  const ext = PASTED_IMAGE_EXTENSIONS[file.type.toLowerCase()] ?? 'png'
+  const stamp = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}-${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`
+  const generated = `pasted-${stamp}${index > 0 ? `-${index + 1}` : ''}.${ext}`
+  const own = file.name.trim()
+  if (!own || own.toLowerCase() === GENERIC_PASTED_IMAGE_NAME) return generated
+  return sanitizeUploadName(own, generated)
+}
+
+function randomUploadSegment(length = 12) {
+  const size = UPLOAD_SEGMENT_ALPHABET.length
+  const values = globalThis.crypto?.getRandomValues
+    ? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(length)))
+    : Array.from({ length }, () => Math.floor(Math.random() * size))
+  return values.map((value) => UPLOAD_SEGMENT_ALPHABET.charAt(value % size)).join('')
+}
+
+// Chunked so large images never hit the argument limit of fromCharCode.
+function bytesToBase64(bytes: Uint8Array) {
+  const chunkSize = 0x8000
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize))
+  }
+  return btoa(binary)
+}
+
 // Call presets select the starting devices for the shared call engine.
 // The composer opens the hover companion with the voice preset.
 export type CallPreset = 'voice' | 'video' | 'share' | 'practice'
@@ -321,6 +376,9 @@ function ChatInputInner({
   }, [attachments, draftKey])
   const [focusNonce, setFocusNonce] = useState(0)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // Wraps the textarea and attachment chips; the paste listener uses it to tell
+  // this composer's own fields from other editable elements on the page.
+  const rootRef = useRef<HTMLDivElement>(null)
   const canSubmit = (Boolean(message.trim()) || attachments.length > 0)
     && (allowSubmitWhileProcessing || !isProcessing)
 
@@ -611,6 +669,41 @@ function ChatInputInner({
     }
   }, [])
 
+  const addPastedImages = useCallback(async (files: File[]) => {
+    const newAttachments: StagedAttachment[] = []
+    const now = new Date()
+    for (let index = 0; index < files.length; index++) {
+      const file = files[index]
+      if (!file) continue
+      const name = pastedImageName(file, index, now)
+      if (file.size > MAX_ATTACHMENT_SIZE) {
+        toast.error(`File too large: ${name} (max 10MB)`)
+        continue
+      }
+      try {
+        const data = bytesToBase64(new Uint8Array(await file.arrayBuffer()))
+        const rel = `uploads/${randomUploadSegment()}/${name}`
+        await window.ipc.invoke('workspace:writeFile', { path: rel, data, opts: { encoding: 'base64', mkdirp: true } })
+        newAttachments.push({
+          id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          path: rel,
+          filename: name,
+          mimeType: file.type,
+          isImage: true,
+          size: file.size,
+          thumbnailUrl: `data:${file.type};base64,${data}`,
+        })
+      } catch (err) {
+        console.error('Failed to attach pasted image:', name, err)
+        toast.error(`Failed to attach: ${name}`)
+      }
+    }
+    if (newAttachments.length > 0) {
+      setAttachments((prev) => [...prev, ...newAttachments])
+      setFocusNonce((value) => value + 1)
+    }
+  }, [])
+
   const removeAttachment = useCallback((id: string) => {
     setAttachments((prev) => prev.filter((attachment) => attachment.id !== id))
   }, [])
@@ -669,6 +762,67 @@ function ChatInputInner({
     }
   }, [addFiles, isActive])
 
+  // Ctrl/Cmd+V with an image on the clipboard attaches it to the active chat,
+  // even when the textarea has no focus. Capture phase so this runs before the
+  // textarea's own paste handler, which would stage the file where it is
+  // neither shown nor sent.
+  useEffect(() => {
+    if (!isActive) return
+    const onPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented) return
+      const clipboard = e.clipboardData
+      if (!clipboard) return
+      const files: File[] = []
+      if (clipboard.items) {
+        for (const item of Array.from(clipboard.items)) {
+          if (item.kind !== 'file') continue
+          const file = item.getAsFile()
+          if (file) files.push(file)
+        }
+      } else if (clipboard.files) {
+        files.push(...Array.from(clipboard.files))
+      }
+      if (files.length === 0) return
+      // Spreadsheets and editors put text plus a picture of the selection on
+      // the clipboard; the text is what the user wants there.
+      if (clipboard.getData('text/plain').trim()) return
+
+      const rawTarget = e.target
+      const target = rawTarget instanceof Element
+        ? rawTarget
+        : rawTarget instanceof Node ? rawTarget.parentElement : null
+      const root = rootRef.current
+      const insideRoot = (node: Element | null | undefined) => Boolean(node && root?.contains(node))
+      // Another input, editor or search field keeps its own paste.
+      const editable = target?.closest(EDITABLE_SELECTOR)
+      if (editable && !insideRoot(editable)) return
+      if (target?.closest(DIALOG_SELECTOR) && !insideRoot(target)) return
+
+      const paths: string[] = []
+      const images: File[] = []
+      for (const file of files) {
+        let filePath = ''
+        try {
+          filePath = window.electronUtils?.getPathForFile?.(file) ?? ''
+        } catch {
+          filePath = ''
+        }
+        if (filePath) paths.push(filePath)
+        else if (file.type.startsWith('image/')) images.push(file)
+      }
+      if (paths.length === 0 && images.length === 0) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (paths.length > 0) void addFiles(paths)
+      if (images.length > 0) void addPastedImages(images)
+    }
+
+    document.addEventListener('paste', onPaste, true)
+    return () => {
+      document.removeEventListener('paste', onPaste, true)
+    }
+  }, [addFiles, addPastedImages, isActive])
+
   const visibleRecentWorkDirs = recentWorkDirs
     .filter((entry) => entry.path !== workDir)
     .slice(0, MAX_VISIBLE_RECENT_WORK_DIRS)
@@ -677,6 +831,7 @@ function ChatInputInner({
 
   return (
     <div
+      ref={rootRef}
       data-tour-id="chat-composer"
       // The @ menu opens above this box, at its width (see MentionPopover).
       data-mention-anchor=""
