@@ -40,11 +40,18 @@ function getAttachmentIcon(kind: AttachmentIconKind) {
   }
 }
 
+// Absolute local paths (and ready-made URLs) can be shown straight away. A
+// workspace-relative path such as uploads/<id>/<name> has no file URL the
+// page could load; only the read through the core can show it.
+function hasLoadableFileUrl(path: string) {
+  return /^(?:[A-Za-z]:[\\/]|[\\/]|data:|file:|https?:)/.test(path)
+}
+
 function useAttachmentImage(attachment?: MessageAttachment) {
   const path = attachment?.path
   const thumbnailUrl = attachment?.thumbnailUrl
   const mimeType = attachment?.mimeType
-  const fallbackFileUrl = useMemo(() => path ? toFileUrl(path) : '', [path])
+  const fallbackFileUrl = useMemo(() => path && hasLoadableFileUrl(path) ? toFileUrl(path) : '', [path])
   const [loaded, setLoaded] = useState<{ path: string; src: string } | null>(null)
 
   useEffect(() => {
@@ -54,7 +61,7 @@ function useAttachmentImage(attachment?: MessageAttachment) {
       .then((result) => {
         if (!cancelled) setLoaded({ path, src: `data:${result.mimeType || mimeType || 'image/*'};base64,${result.data}` })
       })
-      .catch(() => { /* Keep the file URL if the read fails. */ })
+      .catch(() => { /* Keep the file URL, if there is one, when the read fails. */ })
     return () => { cancelled = true }
   }, [path, thumbnailUrl, mimeType])
 
@@ -67,7 +74,7 @@ function ImageAttachmentPreview({ attachment, onOpen }: { attachment: MessageAtt
   return (
     <button type="button" aria-label={`Preview ${name}`} onClick={onOpen} className="rounded-2xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <img
-        src={src}
+        src={src || undefined}
         alt={name}
         className="h-44 w-auto max-w-[300px] rounded-2xl border border-border/70 bg-muted object-cover"
       />
