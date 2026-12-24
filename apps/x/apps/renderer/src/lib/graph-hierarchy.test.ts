@@ -28,12 +28,12 @@ describe('parseHierarchy', () => {
 
   it('turns link lists into relations and ignores other keys', () => {
     const h = parseHierarchy(note(
-      'customer: ["[[Organizations/Acme]]", "[[Organizations/Beta]]"]\nowner: ["[[People/Mara Berg]]"]\n' +
+      'customer: ["[[Organizations/Acme]]", "[[Organizations/Beta]]"]\nowner: ["[[People/Erika Muster]]"]\n' +
       'status: active\nsource: sales-claw\nwhen: 2026-10-20'))
     expect(h.relations).toEqual([
       { name: 'customer', target: 'Organizations/Acme' },
       { name: 'customer', target: 'Organizations/Beta' },
-      { name: 'owner', target: 'People/Mara Berg' },
+      { name: 'owner', target: 'People/Erika Muster' },
     ])
   })
 
