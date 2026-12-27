@@ -93,9 +93,10 @@ The values in this example are also the basic values for every key nobody has se
 - \`belege\` (facts are backed either way): \`unterlagen\` (sources are not named), \`quelle_nennen\` (the video names its sources)
 
 Bundles, values in the order above:
-- \`fortbildung\`: fachperson, lernen, freundlich_sachlich, sie, keiner, ruhig, erklaerung, quelle_nennen
-- \`entscheider\`: praktiker, entscheiden, nuechtern, sie, keiner, mittel, erklaerung, unterlagen
-- \`jung_locker\`: laie, neugier, locker, du, deutlich, aufregend, fallgeschichte, unterlagen
+- \`bisher\` („wie bisher“): no values, the same as nothing set
+- \`fortbildung\` („Fortbildung“): fachperson, lernen, freundlich_sachlich, sie, keiner, ruhig, erklaerung, quelle_nennen
+- \`entscheider\` („Entscheider“): praktiker, entscheiden, nuechtern, sie, keiner, mittel, erklaerung, unterlagen
+- \`jung_locker\` („Jung und locker“): laie, neugier, locker, du, deutlich, aufregend, fallgeschichte, unterlagen
 
 **The brand's standard.** Before writing a video concept, call \`file-grep\` with \`{ "pattern": "^video_", "searchPath": "knowledge/companys", "fileGlob": "*/Marke.md" }\` (the \`*/\` is needed). No hit, or no such folder: no brand has settings, ask nothing. With a hit, find the active brand. You are not told the active brand, so take it from the conversation; if it is unclear, ask ONE question for it in a chat, and in a background task leave \`steuerung\` out. Then read the head section (the \`key: value\` lines between the two \`---\` at the top) of its \`knowledge/companys/<Firma>/Marke.md\` with \`file-readText\`; \`video_…\` lines further down do not count. Per key, the first valid value counts: \`video_<key>\` (for example \`video_ton\`), then the bundle named in \`video_buendel\`, then the basic value. Skip a value that is not in the lists above. A brand with no valid \`video_…\` value, or with \`video_buendel: bisher\` and no other \`video_…\` value has no settings.
 
@@ -106,7 +107,7 @@ Bundles, values in the order above:
 
 **Suggesting something else for this audience.** If the brand has settings but the \`zielgruppe\` of this concept calls for other values, then in a chat, before writing, propose the change in ONE sentence, for example: „Marke steht auf Sie und nüchtern, für diese Zielgruppe schlage ich du und leichten Humor vor.“ Without a yes the brand's standard stays; in a background task use it without asking.
 
-To the user, say the German names the page shows ("nüchtern", "Frage und Antwort"), never the keys and values of the data block.
+To the user, say the German names, never the keys, values or bundle names as written here: fields and values as in \`STEUERUNG\` in the template's script ("nüchtern", "Frage und Antwort"), bundle names in the lines above in „…“.
 
 **Building the concept from \`ziel\` and \`erzaehlform\`.** With a \`steuerung\`, these blocks win over "How to write it" wherever the two differ, above all for hook and closing: only \`handeln\` ends with a next step. Without a \`steuerung\`, "How to write it" applies unchanged.
 
@@ -123,7 +124,7 @@ For every combination:
 
 \`ziel\` shapes beginning and end:
 - **\`neugier\`**: The hook puts something in the room that calls for an answer ("Die Lösung lag die ganze Zeit auf dem Tisch."). The first stage holds the hook and the one question the video keeps open: it may say what comes out, how or why stays open. The last middle stage answers it, with a twist if the material has one. Promise nothing the video does not answer. Closing: the hook again, no call to action.
-- **\`entscheiden\`**: The first stage states the result, the objection if the material has one, and an agenda of three points. The middle covers benefit and effort as far as the material does. Closing: when it is worth it and when not, as conditions instead of verdicts, then the hook again. Do not push for a decision.
+- **\`entscheiden\`**: The first stage states the result, the objection if the material has one, and an agenda of three points. The middle answers the objection and covers benefit and effort as far as the material does. Closing: when it is worth it and when not, as conditions instead of verdicts, then the hook again. Do not push for a decision.
 - **\`lernen\`**: The first scene names the learning goal; the first stage gives the overview with an agenda of three points. Each middle stage carries exactly one learning point and ends with one short sentence to remember. Closing: the learning points in brief, nothing new, then the hook again.
 - **\`handeln\`**: The first stage states the result and what the viewer needs it for. The middle covers what the viewer has to know for the one next step; leave out what serves neither that step nor the honest limits. Closing: the hook again and, at the very end, that one step from the material, clear and without pressure. If the material has none, end with the hook, without a call.
 
@@ -140,7 +141,7 @@ Replace the title text and the JSON between the data-block tags; adapt \`bezuege
 - Use \`file-editText\` for every change — a targeted edit, never a full rewrite for a small change. If you did not just write the file yourself, re-read it with \`file-readText\` first (the user may have edited it).
 - For a video concept, edit the JSON in the data block ONLY. The template's script redraws the page.
 - Never remove or change the element \`id="rowboat-video-rueckweg"\` or a \`bezuege\` entry ending in \` – Video]]\`; they are written by the Werkbank.
-- Never add \`steuerung\` to an existing concept on your own. If it is there, keep it; change values only when the user asks, always with all eight keys. A new \`ziel\` or \`erzaehlform\` also means refitting hook, stages and closing. A page from an older template does not show the settings; leave its script as it is.
+- Never add \`steuerung\` to an existing concept on your own. If it is there, keep it; change values only when the user asks, always with all eight keys. A new \`ziel\` or \`erzaehlform\` also means refitting hook, stages and closing. An older page has no \`STEUERUNG\` in its script and does not show the settings: when they are added, write it anew from the template with the same title and data, unless it holds \`id="rowboat-video-rueckweg"\`; then change only the data block.
 - After an edit, re-read the file with \`file-readText\` and look at the data block yourself: still valid JSON, the limits above still hold. No script, no command.
 
 ## Handing over to the Werkbank (Übergabe an die Werkbank)
@@ -170,7 +171,7 @@ Data protection: what is in the concept goes to the video model and may end up i
 - [ ] Nothing external (no http(s) resource, no font, no image URL); images only as \`data:\`.
 - [ ] Links and note references are click handlers with \`postMessage\`, no \`href\`/\`target\`.
 - [ ] Video concept: template used, only the data block changed, 8–15 scenes, 3–5 minutes, at most 8 stages.
-- [ ] \`steuerung\`: head section of the brand's \`Marke.md\` read; all eight values if the brand has settings or the user confirmed values, otherwise left out; hook, stages and closing follow \`ziel\` and \`erzaehlform\`; a deviation is proposed in one sentence and written only after a yes.
+- [ ] \`steuerung\`: searched for brand settings; on a hit, head section read; all eight values if the brand has settings or the user confirmed values, otherwise left out; hook, stages and closing follow \`ziel\` and \`erzaehlform\`; a deviation is proposed in one sentence and written only after a yes.
 - [ ] No \`executeCommand\` on concepts: read and check only with \`file-readText\`, change only with \`file-editText\`; no helper scripts.
 - [ ] Handover only on explicit request; \`video.auftrag\` is written only when the user gives you the order number.
 - [ ] Video request: any request for a video or Erklärvideo from a concept counts as explicit; unclear concept → one question for the name, never pick one yourself; one sentence that it goes straight to the Werkbank and starts a paid video, then call \`executeMcpTool\` right away; never search settings, \`config/\` or \`mcp.json\` for the Werkbank.

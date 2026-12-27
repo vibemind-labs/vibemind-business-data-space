@@ -217,9 +217,9 @@ describe('Fähigkeit konzept: Steuerung', () => {
   });
 
   it('Bündel und Grundsatz stehen vollständig in Feld-Reihenfolge', () => {
-    expect(zeile('- `fortbildung`: ')).toContain('fachperson, lernen, freundlich_sachlich, sie, keiner, ruhig, erklaerung, quelle_nennen');
-    expect(zeile('- `entscheider`: ')).toContain('praktiker, entscheiden, nuechtern, sie, keiner, mittel, erklaerung, unterlagen');
-    expect(zeile('- `jung_locker`: ')).toContain('laie, neugier, locker, du, deutlich, aufregend, fallgeschichte, unterlagen');
+    expect(zeile('- `fortbildung` („Fortbildung“): ')).toContain('fachperson, lernen, freundlich_sachlich, sie, keiner, ruhig, erklaerung, quelle_nennen');
+    expect(zeile('- `entscheider` („Entscheider“): ')).toContain('praktiker, entscheiden, nuechtern, sie, keiner, mittel, erklaerung, unterlagen');
+    expect(zeile('- `jung_locker` („Jung und locker“): ')).toContain('laie, neugier, locker, du, deutlich, aufregend, fallgeschichte, unterlagen');
     const beispiel = /"steuerung": (\{[^}]*\})/.exec(abschnitt);
     expect(JSON.parse(beispiel![1])).toEqual({
       vorwissen: 'laie', ziel: 'entscheiden', ton: 'freundlich_sachlich', anrede: 'sie',
@@ -236,6 +236,20 @@ describe('Fähigkeit konzept: Steuerung', () => {
     expect(abschnitt).toContain('`video_buendel`');
     expect(abschnitt).toContain('`video_<key>`');
     expect(abschnitt).toMatch(/`video_buendel: bisher` and no other `video_…` value has no settings/);
+  });
+
+  it('dem Nutzer gegenüber nur lesbare Namen, auch für die Bündel, und wo sie stehen', () => {
+    zeile('- `bisher` („wie bisher“): ');
+    const z = zeile('To the user, ');
+    expect(z).toMatch(/never the keys, values or bundle names as written here/);
+    expect(z).toMatch(/`STEUERUNG` in the template's script/);
+    expect(z).toMatch(/bundle names in the lines above/);
+    // Der Verweis stimmt: die Vorlage im Skill trägt die Namen wirklich.
+    expect(skill).toMatch(/var STEUERUNG = \{.*"nuechtern":"nüchtern"/);
+  });
+
+  it('entscheiden: der Einwand wird beantwortet, nicht nur genannt', () => {
+    expect(zeile('- **`entscheiden`**')).toContain('The middle answers the objection and covers benefit and effort');
   });
 
   it('Abweichung: Vorschlag in einem Satz, geschrieben erst nach Zustimmung', () => {
@@ -260,7 +274,9 @@ describe('Fähigkeit konzept: Steuerung', () => {
     expect(skill).toMatch(/- `steuerung` is optional; if it is there, all eight keys must be there/);
     const aendern = skill.slice(skill.indexOf('## Changing a concept'), skill.indexOf('## Handing over'));
     expect(aendern).toMatch(/Never add `steuerung` to an existing concept on your own/);
-    expect(skill.slice(skill.indexOf('## Before you finish'))).toMatch(/- \[ \] `steuerung`: /);
+    // Ältere Seite ohne den Block: neu aus der Vorlage, aber nie mit dem Kasten des fertigen Videos.
+    expect(aendern).toMatch(/no `STEUERUNG` in its script[^\n]*anew from the template[^\n]*unless it holds `id="rowboat-video-rueckweg"`/);
+    expect(skill.slice(skill.indexOf('## Before you finish'))).toMatch(/- \[ \] `steuerung`: searched for brand settings; on a hit, head section read;/);
     const block = /id="rowboat-konzept">\n(\{ *\n[\s\S]*?)<\/script>/.exec(skill);
     expect(block![1]).not.toContain('steuerung');
   });
