@@ -112,7 +112,7 @@ export function VideoCallView({
       : null
 
   return (
-    <div className="fixed inset-0 z-[100] flex flex-col bg-neutral-950">
+    <div data-slot="fullscreen-overlay" data-state="open" className="fixed inset-0 z-[100] flex flex-col bg-neutral-950">
       {practiceMode && (
         <span className="absolute left-4 top-4 z-10 flex items-center gap-1.5 rounded-full bg-neutral-800 px-3 py-1 text-xs font-medium text-white/90">
           <Presentation className="h-3.5 w-3.5" />

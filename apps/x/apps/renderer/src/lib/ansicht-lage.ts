@@ -1,23 +1,28 @@
 import { hasBlockingOverlay } from './blocking-overlay'
 
+/*
+ * Wo eine Ansicht der voice-App über einem Bereich dieser Seite liegen soll. Nicht an Konzepte gebunden: wer eine
+ * weitere Ansicht einpasst, meldet dieselbe Form über einen eigenen Kanal (AnsichtLageFelder in shared/ipc.ts).
+ */
+
 /** Bildpunkte der Ansicht, ohne Zoom der Seite. */
-export interface KonzeptFlaeche {
+export interface AnsichtFlaeche {
   x: number
   y: number
   width: number
   height: number
 }
 
-/** Wo das gezeichnete Konzept liegen soll; `verdeckt` = etwas liegt darüber oder es ist kein Platz da. */
-export type KonzeptLage =
-  | { lage: 'sichtbar'; flaeche: KonzeptFlaeche }
+/** Wo die Ansicht liegen soll; `verdeckt` = etwas liegt darüber oder es ist kein Platz da. */
+export type AnsichtLage =
+  | { lage: 'sichtbar'; flaeche: AnsichtFlaeche }
   | { lage: 'verdeckt' }
 
 /**
  * Misst die Fläche von `el`. Chat-Spalte und Dock können darüber liegen, ohne sie zu verkleinern; so weit wird sie
  * beschnitten. Das Seitenmaß ist mit dem Zoom verrechnet, die Ansicht der voice-App nicht: daher umrechnen.
  */
-export function konzeptLageMessen(el: HTMLElement): KonzeptLage {
+export function ansichtLageMessen(el: HTMLElement): AnsichtLage {
   const doc = el.ownerDocument
   const rect = el.getBoundingClientRect()
   if (rect.width <= 0 || rect.height <= 0 || hasBlockingOverlay(doc, rect)) return { lage: 'verdeckt' }
@@ -35,12 +40,12 @@ export function konzeptLageMessen(el: HTMLElement): KonzeptLage {
 }
 
 /** Meldet die Lage von `el` sofort und bei jeder Änderung (höchstens einmal je Bild). Gibt das Ende zurück. */
-export function konzeptLageBeobachten(el: HTMLElement, melde: (lage: KonzeptLage) => void): () => void {
+export function ansichtLageBeobachten(el: HTMLElement, melde: (lage: AnsichtLage) => void): () => void {
   const doc = el.ownerDocument
   let zuletzt = ''
   let raf: number | null = null
   const pruefen = () => {
-    const lage = konzeptLageMessen(el)
+    const lage = ansichtLageMessen(el)
     const text = JSON.stringify(lage)
     if (text === zuletzt) return
     zuletzt = text
@@ -48,9 +53,13 @@ export function konzeptLageBeobachten(el: HTMLElement, melde: (lage: KonzeptLage
   }
   const planen = () => {
     if (raf !== null) return
+    // Zwei Bilder: Fenster blenden von Deckkraft 0 ein und zählen im ersten noch als unsichtbar.
     raf = requestAnimationFrame(() => {
-      raf = null
       pruefen()
+      raf = requestAnimationFrame(() => {
+        raf = null
+        pruefen()
+      })
     })
   }
   const groesse = new ResizeObserver(planen)
@@ -65,8 +74,12 @@ export function konzeptLageBeobachten(el: HTMLElement, melde: (lage: KonzeptLage
     attributes: true,
     attributeFilter: ['data-state', 'style', 'hidden', 'aria-hidden', 'open'],
   })
+  // Das Dock und die Chat-Spalte fahren per Übergang an ihren Platz, ohne dass sich danach noch etwas im Aufbau ändert.
+  const enden = ['animationend', 'transitionend'] as const
+  for (const name of enden) doc.addEventListener(name, planen, true)
   pruefen()
   return () => {
+    for (const name of enden) doc.removeEventListener(name, planen, true)
     if (raf !== null) cancelAnimationFrame(raf)
     groesse.disconnect()
     aufbau.disconnect()

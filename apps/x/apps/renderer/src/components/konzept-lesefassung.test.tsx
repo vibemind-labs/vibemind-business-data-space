@@ -14,11 +14,20 @@ afterEach(() => {
   delete window.__lesefassungLauf
 })
 
-/** jsdom kennt keinen ResizeObserver. */
-class RuhigerBeobachter {
-  observe() {}
+/** jsdom kennt keinen ResizeObserver; hier meldet er nur, wenn der Test es sagt. */
+const groessenMelder = new Set<() => void>()
+class GesteuerterBeobachter {
+  melde: () => void
+  constructor(cb: () => void) {
+    this.melde = cb
+  }
+  observe() {
+    groessenMelder.add(this.melde)
+  }
   unobserve() {}
-  disconnect() {}
+  disconnect() {
+    groessenMelder.delete(this.melde)
+  }
 }
 
 function setzeAlles(invoke: (channel: string, args: unknown) => Promise<unknown>) {
@@ -196,7 +205,7 @@ describe('Lesefassung: Steuerung des Videokonzepts', () => {
 })
 
 describe('Lesefassung: Gezeichnet | Lesefassung', () => {
-  beforeEach(() => vi.stubGlobal('ResizeObserver', RuhigerBeobachter))
+  beforeEach(() => vi.stubGlobal('ResizeObserver', GesteuerterBeobachter))
   const HTML = '<html><body><h1>Quitte</h1></body></html>'
   // Die Lage-Meldungen haben unten ihren eigenen Block; hier zählt nur das Zeichnen.
   const setzeIpc = (invoke: (channel: string, args: unknown) => Promise<unknown>) => {
@@ -318,7 +327,7 @@ describe('Lage des gezeichneten Konzepts', () => {
   beforeEach(() => {
     rect = new DOMRect(272, 80, 900, 700)
     calls = []
-    vi.stubGlobal('ResizeObserver', RuhigerBeobachter)
+    vi.stubGlobal('ResizeObserver', GesteuerterBeobachter)
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       if (this.dataset.testid === 'konzept-lesefassung') return rect
       const eigen = this.dataset.rect?.split(',').map(Number)
@@ -375,9 +384,58 @@ describe('Lage des gezeichneten Konzepts', () => {
     document.body.setAttribute('data-state', 'x')
     await new Promise((r) => setTimeout(r, 60))
     expect(lagen()).toHaveLength(1)
+    // Nur die Größe ändert sich, am Aufbau der Seite nichts.
     rect = new DOMRect(400, 80, 772, 700)
-    document.body.setAttribute('data-state', 'y')
+    groessenMelder.forEach((melde) => melde())
     await waitFor(() => expect(lagen().at(-1)).toMatchObject({ flaeche: { x: 400, width: 772 } }))
+  })
+
+  it('ein Fenster, das von Deckkraft 0 einblendet, verdeckt trotzdem', async () => {
+    render(<KonzeptLesefassung html={HTML} path={A} />)
+    await waitFor(() => expect(lagen()).toHaveLength(1))
+    const dialog = dazu('400,200,500,300', { 'data-slot': 'dialog-content', 'data-state': 'open', class: 'blendet-ein' })
+    // Im ersten Bild noch unsichtbar, danach nicht mehr; am Aufbau ändert sich dabei nichts, was beobachtet wird.
+    const echt = window.getComputedStyle.bind(window)
+    let gefragt = 0
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el) =>
+      el === dialog && gefragt++ === 0 ? ({ opacity: '0' } as CSSStyleDeclaration) : echt(el),
+    )
+    await waitFor(() => expect(lagen().at(-1)).toEqual({ path: A, lage: 'verdeckt' }))
+    expect(gefragt).toBeGreaterThan(1)
+  })
+
+  it('fährt etwas per Übergang an seinen Platz, wird am Ende noch einmal gemessen', async () => {
+    render(<KonzeptLesefassung html={HTML} path={A} />)
+    await waitFor(() => expect(lagen()).toHaveLength(1))
+    await new Promise((r) => setTimeout(r, 60))
+    rect = new DOMRect(272, 80, 900, 500)
+    document.body.dispatchEvent(new Event('transitionend', { bubbles: true }))
+    await waitFor(() => expect(lagen().at(-1)).toMatchObject({ flaeche: { height: 500 } }))
+  })
+
+  it('„Gezeichnet“ von Hand, während etwas darüber liegt: die App erfährt gleich, dass es warten muss', async () => {
+    dazu('0,100,1400,700', { 'data-assistant-dock': '' })
+    rect = new DOMRect(272, 200, 900, 500)
+    render(<KonzeptLesefassung html={HTML} path={A} />)
+    await waitFor(() => expect(lagen().at(-1)).toEqual({ path: A, lage: 'verdeckt' }))
+    calls = []
+    fireEvent.click(screen.getByRole('button', { name: 'Gezeichnet' }))
+    expect(calls).toEqual([
+      ['konzept:gezeichnetZeigen', { path: A }],
+      ['konzept:gezeichnetLage', { path: A, lage: 'verdeckt' }],
+    ])
+  })
+
+  it('auch ohne Zeichnung (Reiter war verborgen) wird die Lage weiter gemeldet', async () => {
+    setzeAlles(async (c, a) => {
+      calls.push([c, a as Record<string, unknown>])
+      return c === 'konzept:gezeichnetLage' ? { ok: true } : { gezeigt: false }
+    })
+    render(<KonzeptLesefassung html={HTML} path={A} />)
+    await waitFor(() => expect(lagen()).toHaveLength(1))
+    rect = new DOMRect(400, 80, 772, 700)
+    groessenMelder.forEach((melde) => melde())
+    await waitFor(() => expect(lagen().at(-1)).toMatchObject({ lage: 'sichtbar', flaeche: { x: 400 } }))
   })
 
   it('nicht mehr vorn: erst „weg" für das alte, dann wird das neue gezeichnet', async () => {

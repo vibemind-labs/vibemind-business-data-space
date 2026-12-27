@@ -16,6 +16,8 @@ const BLOCKING_OVERLAY_SLOTS = new Set([
   // The dock's ⌥Tab switcher and Chats/Spaces flyouts (custom overlays, not
   // Radix) — they stamp data-slot/data-state themselves (see dock-sidebar).
   'dock-overlay',
+  // Full-window layers without a Radix wrapper of ours: image lightbox, call.
+  'fullscreen-overlay',
 ])
 
 const isVisibleOverlayElement = (el: HTMLElement) => {

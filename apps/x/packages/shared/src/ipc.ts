@@ -175,12 +175,18 @@ const UpdaterStatusSchema = z.object({
   lastCheckedAt: z.number().optional(),
 });
 
-const KonzeptFlaecheSchema = z.object({
+/** Fläche einer Ansicht der voice-App über Rowboats Seite, in unvergrößerten Bildpunkten. */
+const AnsichtFlaecheSchema = z.object({
   x: z.number(),
   y: z.number(),
   width: z.number().positive(),
   height: z.number().positive(),
 });
+/** Lage-Meldung für so eine Ansicht: `sichtbar` (mit Fläche), `verdeckt` (bleibt offen) oder `weg`. */
+const AnsichtLageFelder = {
+  lage: z.enum(['sichtbar', 'verdeckt', 'weg']),
+  flaeche: AnsichtFlaecheSchema.optional(),
+};
 
 export const ipcSchemas = {
   'app:getVersions': {
@@ -1264,17 +1270,13 @@ export const ipcSchemas = {
   // diese Ansicht nicht (gezeigt false).
   // `flaeche` = Rowboats Inhaltsbereich in unvergrößerten Bildpunkten der Ansicht; dorthin legt die voice-App das Bild.
   'konzept:gezeichnetZeigen': {
-    req: z.object({ path: z.string(), flaeche: KonzeptFlaecheSchema.optional() }),
+    req: z.object({ path: z.string(), flaeche: AnsichtFlaecheSchema.optional() }),
     res: z.object({ gezeigt: z.boolean() }),
   },
   // Wo das gezeichnete Konzept gerade liegen soll: `sichtbar` (mit Fläche), `verdeckt` (ein Fenster oder Menü liegt
   // darüber, das Konzept bleibt offen) oder `weg` (nicht mehr vorn, auch während es noch lädt).
   'konzept:gezeichnetLage': {
-    req: z.object({
-      path: z.string(),
-      lage: z.enum(['sichtbar', 'verdeckt', 'weg']),
-      flaeche: KonzeptFlaecheSchema.optional(),
-    }),
+    req: z.object({ path: z.string(), ...AnsichtLageFelder }),
     res: z.object({ ok: z.boolean() }),
   },
   'app:consumePendingDeepLink': {
