@@ -4,6 +4,7 @@ import { AskHumanRequestEvent, ToolPermissionAutoDecisionEvent, ToolPermissionRe
 import { COMPOSIO_DISPLAY_NAMES } from '@x/shared/src/composio.js'
 import type { CodeRunEvent, PermissionAsk } from '@x/shared/src/code-mode.js'
 import type { PermissionWait } from '@/lib/session-chat/permission-wait'
+import { KALENDER_ENABLED } from '@/lib/feature-flags'
 
 export interface TokenUsage {
   inputTokens?: number
@@ -347,6 +348,10 @@ export const getAppActionCardData = (tool: ToolCall): AppActionCardData | null =
       return { action: 'open-note', label: `Opened ${name}` }
     }
     case 'open-view':
+      // The tool reports success everywhere, but only the VibeMind app has the calendar.
+      if (result.view === 'kalender' && !KALENDER_ENABLED) {
+        return { action: 'open-view', label: 'Kalender is only available inside the VibeMind app' }
+      }
       return { action: 'open-view', label: `Opened ${appViewLabel(result.view)}` }
     case 'open-app':
       return { action: 'open-app', label: `Opened ${result.appName || result.appId || 'app'}` }

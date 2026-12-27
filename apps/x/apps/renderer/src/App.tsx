@@ -646,6 +646,8 @@ function viewStatesEqual(a: ViewState, b: ViewState): boolean {
  *   meetings:         ?type=meetings
  *   live-notes:       ?type=live-notes
  *   email:            ?type=email
+ *
+ * ?type=kalender is not handled here: kalenderAusLink takes it beforehand.
  */
 function parseDeepLink(input: string): ViewState | null {
   const SCHEME = 'rowboat://'
@@ -5861,6 +5863,10 @@ function App() {
   // Apply an app-navigation tool result to the UI. Shared by both event
   // paths (legacy runs:events and the session-chat turn runtime).
   const applyAppNavigation = useCallback((result: Record<string, unknown>) => {
+    // Without the flag there is no calendar to show, so leave a running call
+    // and the window alone too; the chat card says why nothing opened.
+    if (result.view === 'kalender' && !KALENDER_ENABLED) return
+
     // During a call, navigation must be VISIBLE: the full-screen call view
     // would cover the very thing being shown — collapse it to the pill —
     // and if the user is in another app, bring Rowboat forward.
@@ -6014,7 +6020,7 @@ function App() {
         break
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navigateToFile, navigateToView, openAppsGrid, openIntegrationsView, openProjects, openSpaces, selectedPath])
+  }, [navigateToFile, navigateToView, openAppsGrid, openIntegrationsView, openKalenderView, openProjects, openSpaces, selectedPath])
 
   // Legacy runs:events path: handleRunEvent stashes the result in a ref;
   // polled every render (the triggering event always causes one).
