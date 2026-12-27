@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { lesefassung, linkText, type LeseKnoten } from '@/lib/konzept-lesefassung'
 import { KonzeptLesefassung, ZEICHNEN_HINWEIS } from './konzept-lesefassung'
 
@@ -13,6 +13,17 @@ afterEach(() => {
   cleanup()
   delete window.__lesefassungLauf
 })
+
+/** jsdom kennt keinen ResizeObserver. */
+class RuhigerBeobachter {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+function setzeAlles(invoke: (channel: string, args: unknown) => Promise<unknown>) {
+  ;(window as unknown as { ipc: { invoke: typeof invoke } }).ipc = { invoke }
+}
 
 /** Jede Nutzlast setzt diesen Zähler, falls sie je ausgeführt wird. */
 const LAUF = 'window.__lesefassungLauf=(window.__lesefassungLauf||0)+1'
@@ -185,12 +196,15 @@ describe('Lesefassung: Steuerung des Videokonzepts', () => {
 })
 
 describe('Lesefassung: Gezeichnet | Lesefassung', () => {
+  beforeEach(() => vi.stubGlobal('ResizeObserver', RuhigerBeobachter))
   const HTML = '<html><body><h1>Quitte</h1></body></html>'
+  // Die Lage-Meldungen haben unten ihren eigenen Block; hier zählt nur das Zeichnen.
   const setzeIpc = (invoke: (channel: string, args: unknown) => Promise<unknown>) => {
-    ;(window as unknown as { ipc: { invoke: typeof invoke } }).ipc = { invoke }
+    setzeAlles(async (channel, args) => (channel === 'konzept:gezeichnetLage' ? { ok: true } : invoke(channel, args)))
   }
   afterEach(() => {
     delete (window as unknown as { ipc?: unknown }).ipc
+    vi.unstubAllGlobals()
   })
 
   it('kein Knopf „In Rowboat öffnen" mehr', () => {
@@ -290,6 +304,111 @@ describe('Lesefassung: Gezeichnet | Lesefassung', () => {
     expect(await screen.findByText(ZEICHNEN_HINWEIS.fehler)).toBeInTheDocument()
     expect(screen.getByTestId('konzept-lesefassung')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Quitte' })).toBeInTheDocument()
+  })
+})
+
+describe('Lage des gezeichneten Konzepts', () => {
+  const HTML = '<html><body><h1>Quitte</h1></body></html>'
+  const A = 'knowledge/Konzepte/A.html'
+  const B = 'knowledge/Konzepte/B.html'
+  let rect = new DOMRect(272, 80, 900, 700)
+  let calls: Array<[string, Record<string, unknown>]> = []
+  const lagen = () => calls.filter(([c]) => c === 'konzept:gezeichnetLage').map(([, a]) => a)
+
+  beforeEach(() => {
+    rect = new DOMRect(272, 80, 900, 700)
+    calls = []
+    vi.stubGlobal('ResizeObserver', RuhigerBeobachter)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.testid === 'konzept-lesefassung') return rect
+      const eigen = this.dataset.rect?.split(',').map(Number)
+      return eigen ? new DOMRect(...(eigen as [number, number, number, number])) : new DOMRect()
+    })
+    setzeAlles(async (c, a) => {
+      calls.push([c, a as Record<string, unknown>])
+      return c === 'konzept:gezeichnetLage' ? { ok: true } : { gezeigt: true }
+    })
+  })
+  afterEach(() => {
+    delete (window as unknown as { ipc?: unknown }).ipc
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    document.querySelectorAll('[data-rect]').forEach((el) => el.remove())
+  })
+  const dazu = (rechteck: string, attribute: Record<string, string>) => {
+    const el = document.createElement('div')
+    el.dataset.rect = rechteck
+    for (const [k, v] of Object.entries(attribute)) el.setAttribute(k, v)
+    document.body.append(el)
+    return el
+  }
+
+  it('schon der Auftrag zum Zeichnen nennt die Fläche, danach folgt die Lage', async () => {
+    render(<KonzeptLesefassung html={HTML} path={A} />)
+    const flaeche = { x: 272, y: 80, width: 900, height: 700 }
+    await waitFor(() => expect(lagen()).toEqual([{ path: A, lage: 'sichtbar', flaeche }]))
+    expect(calls[0]).toEqual(['konzept:gezeichnetZeigen', { path: A, flaeche }])
+  })
+
+  it('die offene Chat-Spalte und das Dock beschneiden die Fläche', async () => {
+    dazu('1000,0,400,900', { 'data-chat-sidebar-root': '' })
+    dazu('300,700,200,60', { 'data-assistant-dock': '' })
+    render(<KonzeptLesefassung html={HTML} path={A} />)
+    await waitFor(() => expect(lagen()[0]).toMatchObject({ flaeche: { x: 272, y: 80, width: 728, height: 620 } }))
+  })
+
+  it('ein Fenster über der Fläche verdeckt sie, danach kommt sie zurück; eins daneben stört nicht', async () => {
+    render(<KonzeptLesefassung html={HTML} path={A} />)
+    await waitFor(() => expect(lagen()).toHaveLength(1))
+    dazu('0,200,250,300', { 'data-slot': 'dropdown-menu-content', 'data-state': 'open' })
+    await new Promise((r) => setTimeout(r, 60))
+    expect(lagen()).toHaveLength(1)
+    const dialog = dazu('400,200,500,300', { 'data-slot': 'dialog-content', 'data-state': 'open' })
+    await waitFor(() => expect(lagen().at(-1)).toEqual({ path: A, lage: 'verdeckt' }))
+    dialog.remove()
+    await waitFor(() => expect(lagen().at(-1)).toMatchObject({ path: A, lage: 'sichtbar' }))
+  })
+
+  it('zieht mit, wenn der Bereich kleiner wird; dieselbe Lage wird nicht zweimal gemeldet', async () => {
+    render(<KonzeptLesefassung html={HTML} path={A} />)
+    await waitFor(() => expect(lagen()).toHaveLength(1))
+    document.body.setAttribute('data-state', 'x')
+    await new Promise((r) => setTimeout(r, 60))
+    expect(lagen()).toHaveLength(1)
+    rect = new DOMRect(400, 80, 772, 700)
+    document.body.setAttribute('data-state', 'y')
+    await waitFor(() => expect(lagen().at(-1)).toMatchObject({ flaeche: { x: 400, width: 772 } }))
+  })
+
+  it('nicht mehr vorn: erst „weg" für das alte, dann wird das neue gezeichnet', async () => {
+    const Beide = ({ vorn }: { vorn: string }) => (
+      <>
+        <KonzeptLesefassung html={HTML} path={A} active={vorn === A} />
+        <KonzeptLesefassung html={HTML} path={B} active={vorn === B} />
+      </>
+    )
+    const { rerender, unmount } = render(<Beide vorn={A} />)
+    await waitFor(() => expect(lagen()).toHaveLength(1))
+    calls = []
+    rerender(<Beide vorn={B} />)
+    await waitFor(() => expect(lagen()).toHaveLength(2))
+    expect(calls.map(([c, a]) => [c.split(':')[1], a.path, a.lage])).toEqual([
+      ['gezeichnetLage', A, 'weg'],
+      ['gezeichnetZeigen', B, undefined],
+      ['gezeichnetLage', B, 'sichtbar'],
+    ])
+    unmount()
+    expect(lagen().at(-1)).toEqual({ path: B, lage: 'weg' })
+  })
+
+  it('eine App ohne den Kanal: nichts wird sichtbar kaputt', async () => {
+    setzeAlles(async (c) => {
+      if (c === 'konzept:gezeichnetLage') throw new Error('kanal_nicht_freigegeben')
+      return { gezeigt: true }
+    })
+    render(<KonzeptLesefassung html={HTML} path={A} />)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(screen.queryByRole('status')).toBeNull()
   })
 })
 

@@ -33,6 +33,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { hasBlockingOverlay } from '@/lib/blocking-overlay'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
@@ -66,22 +67,6 @@ const EMPTY_STATE: BrowserState = {
   tabs: [],
 }
 
-const BLOCKING_OVERLAY_SLOTS = new Set([
-  'alert-dialog-content',
-  'context-menu-content',
-  'context-menu-sub-content',
-  'dialog-content',
-  'dropdown-menu-content',
-  'dropdown-menu-sub-content',
-  'hover-card-content',
-  'popover-content',
-  'select-content',
-  'sheet-content',
-  // The dock's ⌥Tab switcher and Chats/Spaces flyouts (custom overlays, not
-  // Radix) — they stamp data-slot/data-state themselves (see dock-sidebar).
-  'dock-overlay',
-])
-
 interface BrowserPaneProps {
   onClose: () => void
   forceHidden?: boolean
@@ -89,24 +74,6 @@ interface BrowserPaneProps {
 
 const getActiveTab = (state: BrowserState) =>
   state.tabs.find((tab) => tab.id === state.activeTabId) ?? null
-
-const isVisibleOverlayElement = (el: HTMLElement) => {
-  const style = window.getComputedStyle(el)
-  if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
-    return false
-  }
-  const rect = el.getBoundingClientRect()
-  return rect.width > 0 && rect.height > 0
-}
-
-const hasBlockingOverlay = (doc: Document) => {
-  const openContent = doc.querySelectorAll<HTMLElement>('[data-slot][data-state="open"]')
-  return Array.from(openContent).some((el) => {
-    const slot = el.dataset.slot
-    if (!slot || !BLOCKING_OVERLAY_SLOTS.has(slot)) return false
-    return isVisibleOverlayElement(el)
-  })
-}
 
 /**
  * Credential prompt for HTTP basic/proxy auth challenges raised by pages in

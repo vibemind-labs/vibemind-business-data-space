@@ -175,6 +175,13 @@ const UpdaterStatusSchema = z.object({
   lastCheckedAt: z.number().optional(),
 });
 
+const KonzeptFlaecheSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive(),
+  height: z.number().positive(),
+});
+
 export const ipcSchemas = {
   'app:getVersions': {
     req: z.null(),
@@ -1255,9 +1262,20 @@ export const ipcSchemas = {
   // VibeMind: „Gezeichnet" aus der Lesefassung. In der Einbettung beantwortet die voice-App den Kanal selbst
   // (prüft den Pfad, liest die Datei und zeigt sie in ihrer abgeschotteten Ansicht); im eigenen Fenster gibt es
   // diese Ansicht nicht (gezeigt false).
+  // `flaeche` = Rowboats Inhaltsbereich in unvergrößerten Bildpunkten der Ansicht; dorthin legt die voice-App das Bild.
   'konzept:gezeichnetZeigen': {
-    req: z.object({ path: z.string() }),
+    req: z.object({ path: z.string(), flaeche: KonzeptFlaecheSchema.optional() }),
     res: z.object({ gezeigt: z.boolean() }),
+  },
+  // Wo das gezeichnete Konzept gerade liegen soll: `sichtbar` (mit Fläche), `verdeckt` (ein Fenster oder Menü liegt
+  // darüber, das Konzept bleibt offen) oder `weg` (nicht mehr vorn, auch während es noch lädt).
+  'konzept:gezeichnetLage': {
+    req: z.object({
+      path: z.string(),
+      lage: z.enum(['sichtbar', 'verdeckt', 'weg']),
+      flaeche: KonzeptFlaecheSchema.optional(),
+    }),
+    res: z.object({ ok: z.boolean() }),
   },
   'app:consumePendingDeepLink': {
     req: z.null(),

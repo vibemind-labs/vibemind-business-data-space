@@ -1,5 +1,6 @@
-import { createElement, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { konzept } from '@x/shared'
+import { konzeptLageBeobachten, konzeptLageMessen, type KonzeptLage } from '@/lib/konzept-lage'
 import { lesefassung, type LeseKnoten, type LeseTag } from '@/lib/konzept-lesefassung'
 
 /** Grundformat je Tag (nur Klassen, nie Attribute aus der Datei). */
@@ -98,6 +99,11 @@ export const ZEICHNEN_HINWEIS = {
   fehler: 'Konnte nicht gezeichnet werden, hier die Lesefassung.',
 } as const
 
+/** Eine App ohne diesen Kanal lehnt ab; dann bleibt das Bild, wo sie es hingelegt hat. */
+function lageMelden(path: string, lage: KonzeptLage | { lage: 'weg' }): void {
+  window.ipc?.invoke('konzept:gezeichnetLage', { path, ...lage }).catch(() => {})
+}
+
 export function KonzeptLesefassung({
   html,
   path,
@@ -109,14 +115,26 @@ export function KonzeptLesefassung({
   active?: boolean
 }) {
   const [hinweis, setHinweis] = useState<string | null>(null)
-  // Nur der Pfad geht hinaus; die voice-App liest die Datei selbst und zeigt sie abgeschottet über dieser Fläche.
+  const [gezeichnet, setGezeichnet] = useState(false)
+  const flaecheRef = useRef<HTMLDivElement | null>(null)
+  /** Nur die Antwort auf den letzten Auftrag zählt (schnell hin und her geklickt). */
+  const auftragRef = useRef(0)
+  // Nur Pfad und Fläche gehen hinaus; die voice-App liest die Datei selbst und zeigt sie abgeschottet genau hier.
   const zeichnen = (vonHand: boolean) => {
     if (!path || !window.ipc) return
     if (vonHand) setHinweis(ZEICHNEN_HINWEIS.laeuft)
+    const auftrag = ++auftragRef.current
+    const lage = flaecheRef.current ? konzeptLageMessen(flaecheRef.current) : null
     window.ipc
-      .invoke('konzept:gezeichnetZeigen', { path })
-      .then((r) => setHinweis(r.gezeigt || !vonHand ? null : ZEICHNEN_HINWEIS.eigenesFenster))
-      .catch(() => setHinweis(ZEICHNEN_HINWEIS.fehler))
+      .invoke('konzept:gezeichnetZeigen', { path, ...(lage?.lage === 'sichtbar' ? { flaeche: lage.flaeche } : {}) })
+      .then((r) => {
+        if (auftrag !== auftragRef.current) return
+        setGezeichnet(r.gezeigt)
+        setHinweis(r.gezeigt || !vonHand ? null : ZEICHNEN_HINWEIS.eigenesFenster)
+      })
+      .catch(() => {
+        if (auftrag === auftragRef.current) setHinweis(ZEICHNEN_HINWEIS.fehler)
+      })
   }
   // Konzept vorn: gleich gezeichnet zeigen — beim Öffnen und jedes Mal, wenn ein bereitgehaltenes
   // Konzept wieder nach vorn kommt (sonst bliebe das zuletzt gezeichnete stehen). Im Hintergrund nie;
@@ -124,14 +142,24 @@ export function KonzeptLesefassung({
   useEffect(() => {
     if (!active) return
     setHinweis(null)
+    setGezeichnet(false)
     zeichnen(false)
+    // Nicht mehr vorn (anderes Konzept, andere Ansicht): das Bild muss weg, auch wenn es noch lädt.
+    return () => {
+      if (path) lageMelden(path, { lage: 'weg' })
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, active])
+  // Solange gezeichnet: das Bild zieht mit, wenn Liste, Chat oder Fenster ihre Größe ändern.
+  useEffect(() => {
+    if (!active || !path || !gezeichnet || !flaecheRef.current) return
+    return konzeptLageBeobachten(flaecheRef.current, (lage) => lageMelden(path, lage))
+  }, [path, active, gezeichnet])
   const knoten = useMemo(() => lesefassung(html), [html])
   const daten = useMemo(() => konzept.readKonzept(html).daten, [html])
   const bezuege = (daten?.bezuege ?? []).filter((b): b is string => typeof b === 'string')
   return (
-    <div className="absolute inset-0 overflow-auto bg-background" data-testid="konzept-lesefassung">
+    <div ref={flaecheRef} className="absolute inset-0 overflow-auto bg-background" data-testid="konzept-lesefassung">
       <div className="sticky top-0 flex flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-1 text-xs text-muted-foreground">
         <span>Lesefassung: Skripte und Gestaltung des Konzepts sind hier aus, Links nur als Text.</span>
         {path && (

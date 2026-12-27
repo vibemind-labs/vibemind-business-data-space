@@ -1,8 +1,17 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ansichtQuelltext from './html-file-viewer.tsx?raw'
 import { FileViewerSourceContext, type FileViewerSource } from './file-viewer-source'
 import { HtmlFileViewer } from './html-file-viewer'
+
+// jsdom kennt keinen ResizeObserver; die gezeichnete Ansicht beobachtet damit ihre Fläche.
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
+})
 
 afterEach(() => {
   cleanup()
@@ -83,7 +92,8 @@ it('ohne Gastbereich: verborgen wird nicht gezeichnet, wieder vorn erneut (Zwisc
   mitGast(undefined)
   const pfade: string[] = []
   ;(window as unknown as { ipc: { invoke: (c: string, a: { path: string }) => Promise<unknown> } }).ipc = {
-    invoke: async (_c, a) => {
+    invoke: async (c, a) => {
+      if (c !== 'konzept:gezeichnetZeigen') return { ok: true }
       pfade.push(a.path)
       return { gezeigt: true }
     },

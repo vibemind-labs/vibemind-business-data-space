@@ -907,6 +907,9 @@ export function setupIpcHandlers() {
     'konzept:gezeichnetZeigen': async () => {
       return { gezeigt: false };
     },
+    'konzept:gezeichnetLage': async () => {
+      return { ok: false };
+    },
     'app:consumePendingDeepLink': async () => {
       return { url: consumePendingDeepLink() };
     },
