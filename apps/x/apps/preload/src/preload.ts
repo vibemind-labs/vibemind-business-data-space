@@ -74,6 +74,8 @@ contextBridge.exposeInMainWorld('featureFlags', {
   // Konzept-Flaeche: der Hauptprozess hat den Gastbereich (Partition `konzept`) eingerichtet und reicht das per
   // additionalArguments herein. Fehlt es, zeigt die Oberflaeche einen Hinweis statt der Seite.
   konzeptGast: process.argv.includes(konzept.KONZEPT_GAST_ARG),
+  // Kalender aus Sales: nur die VibeMind-App gibt dieses Argument mit. Ohne es gibt es den Eintrag nicht.
+  vibemindKalender: flags.kalenderEnabled(process.argv),
 });
 
 contextBridge.exposeInMainWorld('electronUtils', {

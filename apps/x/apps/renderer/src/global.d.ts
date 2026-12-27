@@ -43,6 +43,8 @@ declare global {
       localRuntime?: boolean;
       /** True only when the main process set up the concept guest area (`<webview partition="konzept">`). */
       konzeptGast?: boolean;
+      /** True only when the VibeMind app passed its calendar start argument (KALENDER_ARG). */
+      vibemindKalender?: boolean;
     };
   }
 }

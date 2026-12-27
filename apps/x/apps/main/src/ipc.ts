@@ -910,6 +910,12 @@ export function setupIpcHandlers() {
     'konzept:gezeichnetLage': async () => {
       return { ok: false };
     },
+    'kalender:lage': async () => {
+      return { ok: false };
+    },
+    'kalender:aktion': async () => {
+      return { ok: false };
+    },
     'app:consumePendingDeepLink': async () => {
       return { url: consumePendingDeepLink() };
     },

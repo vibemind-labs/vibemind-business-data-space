@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { UseCase } from './analytics.js';
+import { KALENDER_STAENDE } from './flags.js';
 import { DeckOutline, DeckOutlineSlide, EditSlideRequest, GenerateDeckOutlineRequest, GenerateSlideRequest } from './deck.js';
 import { RelPath, Encoding, Stat, DirEntry, ReaddirOptions, ReadFileResult, WorkspaceChangeEvent, WriteFileOptions, WriteFileResult, RemoveOptions } from './workspace.js';
 import { ListToolsResponse } from './mcp.js';
@@ -1278,6 +1279,21 @@ export const ipcSchemas = {
   'konzept:gezeichnetLage': {
     req: z.object({ path: z.string(), ...AnsichtLageFelder }),
     res: z.object({ ok: z.boolean() }),
+  },
+  // VibeMind: Kalender aus Sales. Die voice-App legt ihr Kalenderblatt über Rowboats Inhaltsbereich und beantwortet
+  // `kalender:lage` und `kalender:aktion` selbst; im eigenen Fenster gibt es das Blatt nicht (ok false).
+  'kalender:lage': {
+    req: z.object({ ...AnsichtLageFelder }),
+    res: z.object({ ok: z.boolean() }),
+  },
+  'kalender:aktion': {
+    req: z.object({ aktion: z.enum(['in-sales', 'erneut']) }),
+    res: z.object({ ok: z.boolean() }),
+  },
+  // Die voice-App meldet, wie es um das Kalenderblatt steht.
+  'kalender:stand': {
+    req: z.object({ stand: z.enum(KALENDER_STAENDE) }),
+    res: z.null(),
   },
   'app:consumePendingDeepLink': {
     req: z.null(),

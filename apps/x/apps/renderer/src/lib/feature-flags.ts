@@ -15,3 +15,6 @@ export const LOCAL_RUNTIME: boolean = window.featureFlags?.localRuntime !== fals
 // off: no nav entry, no inbox/preview loading (gmail:getImportant), no email
 // view reachable. The footer account-name lookup (gmail:getAccountName) remains.
 export const EMAIL_ENABLED: boolean = false;
+
+// Kalender aus Sales (VibeMind): nur die VibeMind-App setzt den Schalter.
+export const KALENDER_ENABLED: boolean = window.featureFlags?.vibemindKalender === true;
