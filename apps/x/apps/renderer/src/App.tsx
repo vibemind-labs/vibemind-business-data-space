@@ -7684,6 +7684,7 @@ function App() {
                     onTakeMeetingNotes={() => { void handleToggleMeeting() }}
                     meetingState={meetingTranscription.state}
                     meetingSummarizing={meetingSummarizing}
+                    onOpenKalender={openKalenderView}
                   />
                 </div>
                 </KeepAliveSection>

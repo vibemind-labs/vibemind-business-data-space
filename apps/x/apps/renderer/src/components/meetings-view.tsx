@@ -10,6 +10,7 @@ import { SettingsDialog } from '@/components/settings-dialog'
 import { formatRelativeTime } from '@/lib/relative-time'
 import * as analytics from '@/lib/analytics'
 import { extractConferenceLink } from '@/lib/calendar-event'
+import { KALENDER_ENABLED } from '@/lib/feature-flags'
 import { cn } from '@/lib/utils'
 import type { MeetingTranscriptionState } from '@/hooks/useMeetingTranscription'
 
@@ -62,6 +63,7 @@ type MeetingsViewProps = {
   onTakeMeetingNotes: () => void
   meetingState: MeetingTranscriptionState
   meetingSummarizing?: boolean
+  onOpenKalender?: () => void
 }
 
 function isMeetingPath(path: string | undefined): boolean {
@@ -565,7 +567,7 @@ function InlineMeetingPrep({ event, onOpenNote }: { event: UpcomingEvent; onOpen
   )
 }
 
-function UpcomingEvents({ onOpenNote, captureDisabled }: { onOpenNote: (path: string) => void; captureDisabled: boolean }) {
+function UpcomingEvents({ onOpenNote, captureDisabled, onOpenKalender }: { onOpenNote: (path: string) => void; captureDisabled: boolean; onOpenKalender?: () => void }) {
   const [events, setEvents] = useState<UpcomingEvent[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -730,14 +732,17 @@ function UpcomingEvents({ onOpenNote, captureDisabled }: { onOpenNote: (path: st
         {calendarConnected === false && events.length === 0 ? (
           <div className="flex flex-col items-center gap-3 py-12 text-center">
             <Calendar className="size-7 text-muted-foreground opacity-50" />
-            <p className="text-sm text-muted-foreground">Connect your calendar to see upcoming meetings here.</p>
+            {/* VibeMind: events live in the Kalender from Sales, so point there instead of asking for Google. */}
+            <p className="text-sm text-muted-foreground">
+              {KALENDER_ENABLED ? 'Termine stehen im Kalender.' : 'Connect your calendar to see upcoming meetings here.'}
+            </p>
             <button
               type="button"
-              onClick={() => setSettingsOpen(true)}
+              onClick={KALENDER_ENABLED ? onOpenKalender : () => setSettingsOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3.5 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-accent"
             >
               <Calendar className="size-4" />
-              Connect your calendar
+              {KALENDER_ENABLED ? 'Kalender öffnen' : 'Connect your calendar'}
             </button>
           </div>
         ) : loading && events.length === 0 ? (
@@ -1154,7 +1159,7 @@ function getMeetingButtonLabel(state: MeetingTranscriptionState): string {
   }
 }
 
-export function MeetingsView({ onOpenNote, onTakeMeetingNotes, meetingState, meetingSummarizing = false }: MeetingsViewProps) {
+export function MeetingsView({ onOpenNote, onTakeMeetingNotes, meetingState, meetingSummarizing = false, onOpenKalender }: MeetingsViewProps) {
   const [notes, setNotes] = useState<MeetingNoteRow[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -1281,7 +1286,7 @@ export function MeetingsView({ onOpenNote, onTakeMeetingNotes, meetingState, mee
       </div>
       <div className="flex-1 overflow-auto">
         <div className="mx-auto w-full max-w-[1120px] px-[30px] pb-12">
-        <UpcomingEvents onOpenNote={onOpenNote} captureDisabled={isBusy || isRecording} />
+        <UpcomingEvents onOpenNote={onOpenNote} captureDisabled={isBusy || isRecording} onOpenKalender={onOpenKalender} />
         <div className="pt-6">
         {loading ? (
           <div className="flex items-center justify-center py-10">
