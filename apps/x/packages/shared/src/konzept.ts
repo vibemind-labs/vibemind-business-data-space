@@ -18,6 +18,36 @@ export const KONZEPT_BLOCK_MAX = 20_000
 
 export const BILDARTEN = ['slide', 'avatar_slide', 'avatar_gross', 'clip'] as const
 
+/** Werte der Video-Steuerung je Feld, in fester Reihenfolge (Teil des Vertrags mit dem Python-Nachbau und Sales). */
+export const STEUERUNG_WERTE = {
+  vorwissen: ['laie', 'praktiker', 'fachperson'],
+  ziel: ['neugier', 'entscheiden', 'lernen', 'handeln'],
+  ton: ['locker', 'freundlich_sachlich', 'nuechtern'],
+  anrede: ['du', 'sie'],
+  humor: ['keiner', 'leicht', 'deutlich'],
+  spannung: ['ruhig', 'mittel', 'aufregend'],
+  erzaehlform: ['erklaerung', 'fallgeschichte', 'frage_antwort', 'schritt_fuer_schritt'],
+  belege: ['unterlagen', 'quelle_nennen'],
+} as const
+
+type SteuerungWerte = typeof STEUERUNG_WERTE
+export type Steuerung = { [K in keyof SteuerungWerte]: SteuerungWerte[K][number] }
+
+/** Lesbare Namen der Felder und Werte, für die Konzeptseite und die Lesefassung. */
+export const STEUERUNG_ANZEIGE: { [K in keyof SteuerungWerte]: { name: string; werte: Record<SteuerungWerte[K][number], string> } } = {
+  vorwissen: { name: 'Vorwissen', werte: { laie: 'Laie', praktiker: 'Praktiker', fachperson: 'Fachperson' } },
+  ziel: { name: 'Ziel', werte: { neugier: 'Neugier', entscheiden: 'Entscheiden', lernen: 'Lernen', handeln: 'Handeln' } },
+  ton: { name: 'Ton', werte: { locker: 'locker', freundlich_sachlich: 'freundlich und sachlich', nuechtern: 'nüchtern' } },
+  anrede: { name: 'Anrede', werte: { du: 'du', sie: 'Sie' } },
+  humor: { name: 'Humor', werte: { keiner: 'keiner', leicht: 'leicht', deutlich: 'deutlich' } },
+  spannung: { name: 'Spannung', werte: { ruhig: 'ruhig', mittel: 'mittel', aufregend: 'aufregend' } },
+  erzaehlform: {
+    name: 'Erzählform',
+    werte: { erklaerung: 'Erklärung', fallgeschichte: 'Fallgeschichte', frage_antwort: 'Frage und Antwort', schritt_fuer_schritt: 'Schritt für Schritt' },
+  },
+  belege: { name: 'Belege', werte: { unterlagen: 'aus den Unterlagen', quelle_nennen: 'Quelle nennen' } },
+}
+
 export type VideoSzene = { kurz: string; bildart: (typeof BILDARTEN)[number]; notiz?: string }
 export type VideoStufe = { name: string; szenen: VideoSzene[] }
 export type VideoKonzept = {
@@ -31,6 +61,8 @@ export type VideoKonzept = {
   /** Auftragsnummer nach der Übergabe an die Werkbank: genau 8 Hex-Zeichen (klein), sonst `null`. */
   auftrag: string | null
   firma?: string
+  /** Fehlt sie, bleibt alles wie ohne Steuerung; ist sie da, sind alle acht Schlüssel Pflicht. */
+  steuerung?: Steuerung
 }
 export type KonzeptDaten = { art: 'konzept' | 'videokonzept'; bezuege: string[]; video?: VideoKonzept }
 
@@ -351,12 +383,38 @@ function textLaenge(v: unknown, min: number, max: number): boolean {
   return typeof v === 'string' && v.trim().length >= min && v.length <= max
 }
 
+/** Sätze zu `steuerung` (höchstens einer je Schlüssel, Reihenfolge von STEUERUNG_WERTE). Weitere Schlüssel stören nicht. */
+function steuerungFehler(roh: unknown): string[] {
+  if (!isRecord(roh)) return ['"steuerung" muss ein Objekt sein.']
+  const f: string[] = []
+  for (const [schluessel, werte] of Object.entries(STEUERUNG_WERTE)) {
+    const wert = roh[schluessel]
+    if (typeof wert !== 'string' || !(werte as readonly string[]).includes(wert)) {
+      f.push(`"steuerung.${schluessel}" fehlt oder ist ungültig (erlaubt: ${werte.join(', ')}).`)
+    }
+  }
+  return f
+}
+
+/**
+ * Die Steuerung als acht Paare [Name, Wert] zum Anzeigen, ungeprüft: ein unbekannter Wert steht wörtlich da, ein
+ * fehlender als „fehlt“. Kein Objekt ergibt `[]`. Die Seitenvorlage im Kern-Paket rechnet dasselbe in ihrem Skript.
+ */
+export function steuerungPaare(roh: unknown): [name: string, wert: string][] {
+  if (!isRecord(roh)) return []
+  return Object.entries(STEUERUNG_ANZEIGE).map(([schluessel, { name, werte }]) => {
+    const wert = roh[schluessel]
+    if (typeof wert !== 'string') return [name, 'fehlt']
+    return [name, Object.entries(werte).find(([w]) => w === wert)?.[1] ?? wert]
+  })
+}
+
 const AUFTRAG_NUMMER = /^[0-9a-f]{8}$/
 
 /**
  * Prüft das Videokonzept so streng, wie die Annahme in Sales es verlangt. Die Meldungen kommen in fester Reihenfolge
  * (die Reihenfolge ist Teil des Vertrags mit dem Python-Nachbau): thema, zielgruppe, minuten, hook, kernaussage, abschluss,
- * Kernaussage+Abschluss, auftrag, firma, stufen, Szenenzahl, kurz, bildart, notiz. Pro Feld höchstens eine Meldung.
+ * Kernaussage+Abschluss, auftrag, firma, steuerung (je Schlüssel eine), stufen, Szenenzahl, kurz, bildart, notiz. Pro Feld höchstens eine Meldung.
  * Längen zählen in UTF-16-Einheiten, `trim` ist `String.prototype.trim`.
  */
 export function checkVideoKonzept(v: unknown): string[] {
@@ -381,6 +439,7 @@ export function checkVideoKonzept(v: unknown): string[] {
     f.push('Der Auftrag muss leer (null) oder eine Nummer aus genau 8 Zeichen 0-9 und a-f (klein) sein.')
   }
   if (v.firma !== undefined && typeof v.firma !== 'string') f.push('Die Firma muss ein Text sein.')
+  if (v.steuerung !== undefined) f.push(...steuerungFehler(v.steuerung))
   if (!Array.isArray(v.stufen)) {
     f.push('Die Stufen fehlen oder sind keine Liste.')
     return f

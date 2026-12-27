@@ -2,6 +2,7 @@
 // aus dem Datenblock die Szenenkarten zeichnen und Verweise als postMessage senden.
 // jsdom kommt aus der vorhandenen Renderer-Testumgebung (vite.config.ts), nichts Neues.
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { STEUERUNG_ANZEIGE, STEUERUNG_WERTE, steuerungPaare } from '@x/shared/dist/konzept.js'
 import { videoKonzeptSeite } from '../../../../packages/core/src/runtime/assembly/skills/konzept/vorlage'
 
 const VIDEO = { thema: 'KI im Alltag', zielgruppe: 'Inhaber', minuten: 4, hook: 'H', kernaussage: 'K', abschluss: 'A', auftrag: null,
@@ -89,6 +90,40 @@ describe('Videokonzept-Vorlage im Dokument', () => {
     const viele = { ...VIDEO, minuten: 3, stufen: [{ name: 'E', szenen: Array.from({ length: 15 }, (_, i) => ({ kurz: `S${i}`, bildart: 'slide' })) }] }
     zeige(seiteMit(viele))
     expect(document.querySelector('.warnung')?.textContent).toContain('Mit 15 Szenen sind etwa 3:45 bis 11:15 möglich; Ziel sind 3 Minuten.')
+  })
+
+  const STEUERUNG = { vorwissen: 'laie', ziel: 'entscheiden', ton: 'nuechtern', anrede: 'sie', humor: 'leicht', spannung: 'mittel', erzaehlform: 'frage_antwort', belege: 'quelle_nennen' }
+  /** Überschrift „Steuerung“ und die Liste danach. */
+  const steuerungsblock = (): Element[] => {
+    const h = Array.from(document.querySelectorAll('h2')).find((x) => x.textContent === 'Steuerung')
+    return h ? [h, h.nextElementSibling!] : []
+  }
+  const zeilen = (): (string | null)[] => Array.from(steuerungsblock()[1]?.querySelectorAll('li') ?? []).map((li) => li.textContent)
+
+  it('zeigt die acht Werte der Steuerung lesbar; ohne sie bleibt genau dieselbe Seite', () => {
+    zeige(seiteMit(VIDEO))
+    const ohne = document.getElementById('inhalt')!.innerHTML
+    expect(steuerungsblock()).toEqual([])
+    zeige(seiteMit({ ...VIDEO, steuerung: STEUERUNG }))
+    expect(zeilen()).toEqual(['Vorwissen: Laie', 'Ziel: Entscheiden', 'Ton: nüchtern', 'Anrede: Sie', 'Humor: leicht', 'Spannung: mittel', 'Erzählform: Frage und Antwort', 'Belege: Quelle nennen'])
+    steuerungsblock().forEach((n) => n.remove())
+    expect(document.getElementById('inhalt')!.innerHTML).toBe(ohne)
+    for (const kaputt of [null, 'fortbildung', 3, ['laie']]) {
+      zeige(seiteMit({ ...VIDEO, steuerung: kaputt }))
+      expect(document.getElementById('inhalt')!.innerHTML, String(kaputt)).toBe(ohne)
+    }
+  })
+
+  it('nennt jeden Wert wie die Lesefassung; Unbekanntes steht als Text da und bricht nichts', () => {
+    const faelle: Record<string, unknown>[] = Object.entries(STEUERUNG_WERTE).flatMap(([k, werte]) => werte.map((w) => ({ ...STEUERUNG, [k]: w })))
+    faelle.push({ ...STEUERUNG, ton: '<b>lustig</b>', humor: 'constructor', anrede: 7 }, {})
+    for (const st of faelle) {
+      zeige(seiteMit({ ...VIDEO, steuerung: st }))
+      expect(zeilen()).toEqual(steuerungPaare(st).map(([name, wert]) => `${name}: ${wert}`))
+      expect(zeilen()).toHaveLength(Object.keys(STEUERUNG_ANZEIGE).length)
+      expect(document.querySelector('.zahlen b')).toBeNull()
+      expect(document.querySelectorAll('.szene')).toHaveLength(8)
+    }
   })
 
   it('zeigt bei fehlendem oder unlesbarem Block eine lesbare Meldung', () => {

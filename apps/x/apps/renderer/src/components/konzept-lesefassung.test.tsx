@@ -153,6 +153,37 @@ describe('KonzeptLesefassung (gezeichnet)', () => {
   })
 })
 
+describe('Lesefassung: Steuerung des Videokonzepts', () => {
+  const seite = (zusatz: object) => {
+    const video = { thema: 'Thema', zielgruppe: 'Gruppe', minuten: 3, hook: 'H', kernaussage: 'K', stufen: [], abschluss: 'A', auftrag: null, ...zusatz }
+    return `<title>V</title><script type="application/json" id="rowboat-konzept">${JSON.stringify({ art: 'videokonzept', bezuege: [], video })}</script>`
+  }
+  const steuerung = { vorwissen: 'fachperson', ziel: 'lernen', ton: 'nuechtern', anrede: 'du', humor: 'keiner', spannung: 'ruhig', erzaehlform: 'schritt_fuer_schritt', belege: 'unterlagen' }
+
+  it('zeigt acht lesbare Werte', () => {
+    const { container } = render(<KonzeptLesefassung html={seite({ steuerung })} />)
+    const h = screen.getByRole('heading', { name: 'Steuerung' })
+    expect(Array.from(h.parentElement!.querySelectorAll('p')).map((p) => p.textContent)).toEqual([
+      'Vorwissen: Fachperson', 'Ziel: Lernen', 'Ton: nüchtern', 'Anrede: du', 'Humor: keiner', 'Spannung: ruhig', 'Erzählform: Schritt für Schritt', 'Belege: aus den Unterlagen',
+    ])
+    h.parentElement!.remove()
+    const mitOhneBlock = container.innerHTML
+    cleanup()
+    expect(render(<KonzeptLesefassung html={seite({})} />).container.innerHTML).toBe(mitOhneBlock)
+  })
+
+  it('ohne Steuerung oder ohne Objekt kein Block, unbekannter Wert als Text', () => {
+    for (const zusatz of [{}, { steuerung: null }, { steuerung: 'fortbildung' }, { steuerung: ['laie'] }]) {
+      render(<KonzeptLesefassung html={seite(zusatz)} />)
+      expect(screen.queryByRole('heading', { name: 'Steuerung' })).toBeNull()
+      cleanup()
+    }
+    render(<KonzeptLesefassung html={seite({ steuerung: { ...steuerung, ton: 'lustig', humor: { a: 1 } } })} />)
+    expect(screen.getByText('lustig', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText('fehlt', { exact: false })).toBeInTheDocument()
+  })
+})
+
 describe('Lesefassung: Gezeichnet | Lesefassung', () => {
   const HTML = '<html><body><h1>Quitte</h1></body></html>'
   const setzeIpc = (invoke: (channel: string, args: unknown) => Promise<unknown>) => {

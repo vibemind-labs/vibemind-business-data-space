@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { STEUERUNG_WERTE } from '@x/shared/dist/konzept.js';
 import skill from './skill.js';
 
 describe('Fähigkeit konzept: Übergabe an die Werkbank (Auftrag sofort, Link nach Marketing)', () => {
@@ -197,6 +198,66 @@ describe('Fähigkeit konzept: Übergabe ohne Suche und ohne Hängen (offene Bitt
     expect(liste).toMatch(
       /- \[ \] Video request: any request for a video or Erklärvideo from a concept counts as explicit; unclear concept → one question for the name, never pick one yourself; one sentence that it goes straight to the Werkbank and starts a paid video, then call \`executeMcpTool\` right away; never search settings, \`config\/\` or \`mcp\.json\` for the Werkbank\./,
     );
+  });
+});
+
+describe('Fähigkeit konzept: Steuerung', () => {
+  const abschnitt = skill.slice(skill.indexOf('### Steuerung (video settings)'), skill.indexOf('### Template'));
+  const zeile = (anfang: string) => {
+    const treffer = abschnitt.split('\n').filter((z) => z.startsWith(anfang));
+    expect(treffer, anfang).toHaveLength(1);
+    return treffer[0];
+  };
+
+  it('nennt alle acht Felder mit allen Werten, je Feld eine Zeile', () => {
+    for (const [schluessel, werte] of Object.entries(STEUERUNG_WERTE)) {
+      const z = zeile(`- \`${schluessel}\` `);
+      for (const wert of werte) expect(z, schluessel).toContain(`\`${wert}\``);
+    }
+  });
+
+  it('Bündel und Grundsatz stehen vollständig in Feld-Reihenfolge', () => {
+    expect(zeile('- `fortbildung`: ')).toContain('fachperson, lernen, freundlich_sachlich, sie, keiner, ruhig, erklaerung, quelle_nennen');
+    expect(zeile('- `entscheider`: ')).toContain('praktiker, entscheiden, nuechtern, sie, keiner, mittel, erklaerung, unterlagen');
+    expect(zeile('- `jung_locker`: ')).toContain('laie, neugier, locker, du, deutlich, aufregend, fallgeschichte, unterlagen');
+    const beispiel = /"steuerung": (\{[^}]*\})/.exec(abschnitt);
+    expect(JSON.parse(beispiel![1])).toEqual({
+      vorwissen: 'laie', ziel: 'entscheiden', ton: 'freundlich_sachlich', anrede: 'sie',
+      humor: 'leicht', spannung: 'mittel', erzaehlform: 'erklaerung', belege: 'unterlagen',
+    });
+  });
+
+  it('liest den Standard aus dem Kopf der Marke.md; bisher ohne weiteren Wert zählt als keine Vorgabe', () => {
+    expect(abschnitt).toContain('knowledge/companys/<Firma>/Marke.md');
+    expect(abschnitt).toContain('`video_buendel`');
+    expect(abschnitt).toContain('`video_<key>`');
+    expect(abschnitt).toMatch(/`video_buendel: bisher` and no other `video_…` value has no settings/);
+  });
+
+  it('Abweichung: Vorschlag in einem Satz, geschrieben erst nach Zustimmung', () => {
+    expect(abschnitt).toContain('„Marke steht auf Sie und nüchtern, für diese Zielgruppe schlage ich du und leichten Humor vor.“');
+    expect(abschnitt).toMatch(/in ONE sentence/);
+    expect(abschnitt).toMatch(/only after the user agrees/);
+  });
+
+  it('ohne Vorgabe und Bestätigung bleibt steuerung weg, auch in Hintergrundaufgaben; Angebot höchstens einmal', () => {
+    expect(abschnitt).toMatch(/leave `steuerung` out[^\n]*background task/);
+    expect(abschnitt).toMatch(/offer the choices once[^\n]*do not ask again/);
+  });
+
+  it('hat je Ziel und Erzählform einen Baustein; mit Steuerung gelten sie vor „How to write it“', () => {
+    for (const wert of [...STEUERUNG_WERTE.ziel, ...STEUERUNG_WERTE.erzaehlform]) zeile(`- **\`${wert}\`**`);
+    expect(abschnitt).toMatch(/With a `steuerung`, these blocks win over "How to write it"/);
+    expect(abschnitt).toMatch(/Without a `steuerung`, "How to write it" applies unchanged/);
+  });
+
+  it('Grenzen, Ändern und Checkliste nennen die Steuerung, die Vorlage selbst trägt keine', () => {
+    expect(skill).toMatch(/- `steuerung` is optional; if it is there, all eight keys must be there/);
+    const aendern = skill.slice(skill.indexOf('## Changing a concept'), skill.indexOf('## Handing over'));
+    expect(aendern).toMatch(/Never add `steuerung` to an existing concept on your own/);
+    expect(skill.slice(skill.indexOf('## Before you finish'))).toMatch(/- \[ \] `steuerung`: /);
+    const block = /id="rowboat-konzept">\n(\{ *\n[\s\S]*?)<\/script>/.exec(skill);
+    expect(block![1]).not.toContain('steuerung');
   });
 });
 

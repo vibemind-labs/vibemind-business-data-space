@@ -1,4 +1,4 @@
-import { KONZEPT_BLOCK_ID, type KonzeptDaten } from '@x/shared/dist/konzept.js';
+import { KONZEPT_BLOCK_ID, STEUERUNG_ANZEIGE, type KonzeptDaten } from '@x/shared/dist/konzept.js';
 
 // Seitenvorlage fuer Videokonzepte: eine Datei, nichts aus dem Netz. Die Seite
 // zeichnet sich im Skript aus dem Datenblock (nur DOM-Methoden und textContent,
@@ -76,6 +76,7 @@ button:hover, button:focus-visible { background: var(--akzent); color: var(--akz
 <script>
 (function () {
   var BILDART = { slide: 'Folie', avatar_slide: 'Avatar + Folie', avatar_gross: 'Avatar groß', clip: 'Clip' };
+  var STEUERUNG = ${JSON.stringify(STEUERUNG_ANZEIGE)};
   // Eine Szene traegt 35 bis 110 gesprochene Woerter, also etwa 15 bis 45 Sekunden.
   var SEKUNDEN_MIN = 15;
   var SEKUNDEN_MAX = 45;
@@ -156,6 +157,18 @@ button:hover, button:focus-visible { background: var(--akzent); color: var(--akz
     wurzel.appendChild(el('blockquote', null, v.hook));
     wurzel.appendChild(el('h2', null, 'Kernaussage'));
     wurzel.appendChild(el('div', 'kern', v.kernaussage));
+
+    if (ist(v.steuerung)) {
+      wurzel.appendChild(el('h2', null, 'Steuerung'));
+      var sl = el('ul', 'zahlen');
+      Object.keys(STEUERUNG).forEach(function (k) {
+        var wert = v.steuerung[k], namen = STEUERUNG[k].werte;
+        if (typeof wert !== 'string') wert = 'fehlt';
+        else if (Object.prototype.hasOwnProperty.call(namen, wert)) wert = namen[wert];
+        sl.appendChild(el('li', null, STEUERUNG[k].name + ': ' + wert));
+      });
+      wurzel.appendChild(sl);
+    }
 
     wurzel.appendChild(el('h2', null, 'Stufen und Szenen'));
     var nr = 0;

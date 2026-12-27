@@ -50,6 +50,7 @@ function Feld({ name, wert }: { name: string; wert: unknown }) {
 /** Der Datenblock eines Videokonzepts als Text: die Seite zeichnet ihn sonst erst im (hier nicht laufenden) Skript. */
 function VideoDaten({ video }: { video: konzept.VideoKonzept }) {
   const stufen = Array.isArray(video.stufen) ? video.stufen : []
+  const steuerung = konzept.steuerungPaare(video.steuerung)
   return (
     <div className="mt-4 border-t border-border pt-3">
       <h2 className="mb-2 text-lg font-semibold">Videokonzept</h2>
@@ -58,6 +59,14 @@ function VideoDaten({ video }: { video: konzept.VideoKonzept }) {
       <Feld name="Minuten" wert={video.minuten} />
       <Feld name="Hook" wert={video.hook} />
       <Feld name="Kernaussage" wert={video.kernaussage} />
+      {steuerung.length > 0 && (
+        <div className="my-3">
+          <h3 className="mb-1 text-base font-semibold">Steuerung</h3>
+          {steuerung.map(([name, wert]) => (
+            <Feld key={name} name={name} wert={wert} />
+          ))}
+        </div>
+      )}
       {stufen.map((stufe, i) => (
         <div key={i} className="my-3">
           <h3 className="mb-1 text-base font-semibold">{text(stufe?.name) || `Stufe ${i + 1}`}</h3>

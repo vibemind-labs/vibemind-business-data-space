@@ -64,6 +64,7 @@ Limits (the app checks them):
 - \`stufen\`: at most 8, each \`{ "name", "szenen": [...] }\`. Scenes **8 to 15 in total** across all stages.
 - Scene: \`kurz\` (at most 300 characters), \`bildart\` one of \`slide\`, \`avatar_slide\`, \`avatar_gross\`, \`clip\`, optional \`notiz\` (free text shown under the scene — NOT a reference; a \`[[…]]\` in it stays plain text, so put notes that should be clickable into \`bezuege\`).
 - A scene stands for 35–110 spoken words (about 15–45 seconds) that the video pipeline writes LATER — that length is only the planning basis, the words are not part of the concept. \`kurz\` stays a one-to-two sentence summary of at most 300 characters saying what the scene shows and says; never put the script into it. Plan roughly two scenes per minute: 3 min ≈ 8 scenes, 4 min ≈ 8–10, 5 min ≈ 10–12, never outside 8–15. The page shows the possible range against \`minuten\` and warns when the target is outside it.
+- \`steuerung\` is optional; if it is there, all eight keys must be there with an allowed value (see "Steuerung" below).
 - If the user wants more (over 15 scenes, over 8 stages, or longer than 5 minutes), stay inside the limits — merge scenes or stages — and name in your one sentence what you cut.
 
 How to write it:
@@ -71,6 +72,60 @@ How to write it:
 - **Stufen:** 3–5 stages that each move the viewer one step forward.
 - **Ehrliche Grenzen:** say what the approach does NOT do or cannot promise.
 - **Abschluss:** one clear next step the viewer can take.
+
+### Steuerung (video settings)
+
+\`video.steuerung\` is optional: eight choices that steer how you build the concept and how the Werkbank later writes the spoken text. It sits inside \`video\`, for example after \`auftrag\`:
+
+\`\`\`json
+"steuerung": { "vorwissen": "laie", "ziel": "entscheiden", "ton": "freundlich_sachlich", "anrede": "sie", "humor": "leicht", "spannung": "mittel", "erzaehlform": "erklaerung", "belege": "unterlagen" }
+\`\`\`
+
+The values in this example are also the basic values for every key nobody has set.
+
+- \`vorwissen\` (what the viewer already knows): \`laie\`, \`praktiker\`, \`fachperson\`
+- \`ziel\` (what the video is for): \`neugier\`, \`entscheiden\`, \`lernen\`, \`handeln\`
+- \`ton\` (choice of words): \`locker\`, \`freundlich_sachlich\`, \`nuechtern\`
+- \`anrede\` (form of address): \`du\`, \`sie\`
+- \`humor\` (how much of it): \`keiner\`, \`leicht\`, \`deutlich\`
+- \`spannung\` (strength of the opening, pace): \`ruhig\`, \`mittel\`, \`aufregend\`
+- \`erzaehlform\` (order of the scenes): \`erklaerung\`, \`fallgeschichte\`, \`frage_antwort\`, \`schritt_fuer_schritt\`
+- \`belege\` (facts are backed either way): \`unterlagen\` (sources are not named), \`quelle_nennen\` (the video names its sources)
+
+Bundles, values in the order above:
+- \`fortbildung\`: fachperson, lernen, freundlich_sachlich, sie, keiner, ruhig, erklaerung, quelle_nennen
+- \`entscheider\`: praktiker, entscheiden, nuechtern, sie, keiner, mittel, erklaerung, unterlagen
+- \`jung_locker\`: laie, neugier, locker, du, deutlich, aufregend, fallgeschichte, unterlagen
+
+**The brand's standard.** Before writing a video concept, read the head section (the \`key: value\` lines between the two \`---\` at the top) of the active brand's \`knowledge/companys/<Firma>/Marke.md\` with \`file-readText\`. The active brand is the one the conversation is about, or the only one there is; if several are possible, search \`knowledge/companys/\` for \`video_\` with \`file-grep\`. No hit in a \`Marke.md\` means no settings; otherwise ask ONE question for the brand in a chat, and in a background task treat it as a brand without settings. Per key, the first valid value counts: \`video_<key>\` (for example \`video_ton\`), then the bundle named in \`video_buendel\`, then the basic value. Skip a value that is not in the lists above. A brand with no valid \`video_…\` value, or with \`video_buendel: bisher\` and no other \`video_…\` value has no settings.
+
+**When to write it:**
+- The brand has settings: write \`steuerung\` with all eight values.
+- The user names or confirms values or a bundle (in the request or later): these win over the brand. Write all eight, the rest from the brand's standard or the basic values.
+- The brand has no settings and nobody confirmed anything: leave \`steuerung\` out, also in a background task. The video is then made as before. In a chat you may offer the choices once, in one short sentence after the concept is written; if the user does not take it up, do not ask again.
+
+**Suggesting something else for this audience.** If the brand has settings but the \`zielgruppe\` of this concept calls for other values, write the brand's values and propose the change in ONE sentence, in addition to the sentence about what you made, for example: „Marke steht auf Sie und nüchtern, für diese Zielgruppe schlage ich du und leichten Humor vor.“ Put the proposed values in only after the user agrees. In a background task keep the brand's values.
+
+**Building the concept from \`ziel\` and \`erzaehlform\`.** With a \`steuerung\`, these blocks win over "How to write it" wherever the two differ, above all for hook and closing: only \`handeln\` ends with a next step. Without a \`steuerung\`, "How to write it" applies unchanged.
+
+For every combination:
+- The first stage has 1–3 scenes, the middle stages 5–9 together, the last stage 2–3. All limits above still hold, and so do 3–5 stages in total, the short hook without a greeting and the honest limits.
+- The last stage starts with the honest limits. After that comes the closing described under \`ziel\`; \`abschluss\` says the same in words. The hook returns once more at the end.
+- "Material" means what the user told you and the notes in \`bezuege\`. Cases, objections, steps, limits and numbers come only from there. If something is missing, leave it out; never make it up.
+
+\`erzaehlform\` shapes the middle stages:
+- **\`erklaerung\`**: The stages build on each other. Each has its own result: its first scene states it, the others show the way there. Examples support the explanation; the thread is the subject, not a story.
+- **\`fallgeschichte\`**: One single case from the material carries all stages: starting point, problem, way, result. The stage names say what happens in the case. The opening may give away how it ended; after that, tell it in order. If the material has no case, use an imagined situation without numbers or names and say in \`kurz\` that it is imagined ("gedachte Situation").
+- **\`frage_antwort\`**: Each stage answers one question the viewer really has and the material answers. The question is the stage name; the first scene asks and answers it, the others give the reasons. The first and the last stage take up a question too. At most one big question may stay open longer.
+- **\`schritt_fuer_schritt\`**: The stages are the actions from the material in the order they are carried out; small ones that belong together share a stage. Each stage says how to tell that the step is done. What has to be ready beforehand comes before the first step. Add no step of your own.
+
+\`ziel\` shapes beginning and end:
+- **\`neugier\`**: The hook puts something in the room that calls for an answer ("Die Lösung lag die ganze Zeit auf dem Tisch."). The first stage holds the hook and the one question the video keeps open: it may say what comes out, how or why stays open. The last middle stage answers it, with a twist if the material has one. Promise nothing the video does not answer. Closing: the hook again, no call to action.
+- **\`entscheiden\`**: The first stage states the result, the objection if the material has one, and an agenda of three points. The middle covers benefit and effort as far as the material does. Closing: when it is worth it and when not, as conditions instead of verdicts, then the hook again. Do not push for a decision.
+- **\`lernen\`**: The first scene names the learning goal; the first stage gives the overview with an agenda of three points. Each middle stage carries exactly one learning point and ends with one short sentence to remember. Closing: the learning points in brief, nothing new, then the hook again.
+- **\`handeln\`**: The first stage states the result and what the viewer needs it for. The middle covers what the viewer has to know for the one next step; leave out what serves neither that step nor the honest limits. Closing: the hook again and, at the very end, that one step from the material, clear and without pressure. If the material has none, end with the hook, without a call.
+
+The other six settings steer the spoken text, which the Werkbank writes. In the concept, just do not contradict them: title, hook, \`kernaussage\` and \`abschluss\` use the chosen \`anrede\` and \`ton\`, no joke with \`humor\` \`keiner\`, a plain hook with \`spannung\` \`ruhig\` and a surprising but backed one with \`aufregend\`.
 
 ### Template
 
@@ -83,6 +138,7 @@ Replace the title text and the JSON between the data-block tags; adapt \`bezuege
 - Use \`file-editText\` for every change — a targeted edit, never a full rewrite for a small change. If you did not just write the file yourself, re-read it with \`file-readText\` first (the user may have edited it).
 - For a video concept, edit the JSON in the data block ONLY. The template's script redraws the page.
 - Never remove or change the element \`id="rowboat-video-rueckweg"\` or a \`bezuege\` entry ending in \` – Video]]\`; they are written by the Werkbank.
+- Never add \`steuerung\` to an existing concept on your own. If it is there, keep it; change values only when the user asks, always with all eight keys. A new \`ziel\` or \`erzaehlform\` also means refitting hook, stages and closing. A page from an older template does not show the settings; leave its script as it is.
 - After an edit, re-read the file with \`file-readText\` and look at the data block yourself: still valid JSON, the limits above still hold. No script, no command.
 
 ## Handing over to the Werkbank (Übergabe an die Werkbank)
@@ -112,6 +168,7 @@ Data protection: what is in the concept goes to the video model and may end up i
 - [ ] Nothing external (no http(s) resource, no font, no image URL); images only as \`data:\`.
 - [ ] Links and note references are click handlers with \`postMessage\`, no \`href\`/\`target\`.
 - [ ] Video concept: template used, only the data block changed, 8–15 scenes, 3–5 minutes, at most 8 stages.
+- [ ] \`steuerung\`: head section of the brand's \`Marke.md\` read; all eight values if the brand has settings or the user confirmed values, otherwise left out; hook, stages and closing follow \`ziel\` and \`erzaehlform\`; a deviation is proposed in one sentence, not written unasked.
 - [ ] No \`executeCommand\` on concepts: read and check only with \`file-readText\`, change only with \`file-editText\`; no helper scripts.
 - [ ] Handover only on explicit request; \`video.auftrag\` is written only when the user gives you the order number.
 - [ ] Video request: any request for a video or Erklärvideo from a concept counts as explicit; unclear concept → one question for the name, never pick one yourself; one sentence that it goes straight to the Werkbank and starts a paid video, then call \`executeMcpTool\` right away; never search settings, \`config/\` or \`mcp.json\` for the Werkbank.
