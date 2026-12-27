@@ -128,7 +128,8 @@ describe('Wechsel zwischen gezeichnetem Konzept und Kalender', () => {
 
   beforeEach(() => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      return ['kalender-flaeche', 'konzept-lesefassung'].includes(this.dataset.testid ?? '')
+      // Aus dem Baum genommen misst ein echter Browser nichts mehr.
+      return this.isConnected && ['kalender-flaeche', 'konzept-lesefassung'].includes(this.dataset.testid ?? '')
         ? new DOMRect(272, 120, 900, 600)
         : new DOMRect()
     })
