@@ -59,7 +59,8 @@ markdown files in the workspace) and then open-note / open-item to show them.
 ### open-view — just switch the screen
 ` + "`view`" + `: ` + "`home | email | meetings | live-notes | bg-tasks | chat-history | knowledge | workspace | code | bases | graph | apps | kalender`" + `
 kalender = the Sales calendar (month/week/day sheet), only inside the VibeMind app;
-use it when the user says „öffne den Kalender“.
+use it when the user says „öffne den Kalender“. Outside the VibeMind app nothing
+opens, even though the call succeeds: then say so and offer Meetings instead.
 Use when the user asks to "go to"/"show" a view without a question to answer.
 
 ## Answering from Rowboat apps (any app — match by description)
