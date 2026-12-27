@@ -115,6 +115,7 @@ export type AppView =
   | 'task'
   | 'suggested-topics'
   | 'meetings'
+  | 'kalender'
   | 'live-notes'
   | 'email'
   | 'workspace'

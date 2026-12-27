@@ -19,8 +19,9 @@ import './App.css'
 import z from 'zod';
 import { CheckIcon, LoaderIcon, PanelLeftIcon, ChevronLeftIcon, ChevronRightIcon, Plus, HistoryIcon, MessageSquare } from 'lucide-react';
 import { cn, compactPath, parentPath } from '@/lib/utils';
-import { EMAIL_ENABLED, LOCAL_RUNTIME, SPACES_ENABLED } from '@/lib/feature-flags';
+import { EMAIL_ENABLED, KALENDER_ENABLED, LOCAL_RUNTIME, SPACES_ENABLED } from '@/lib/feature-flags';
 import { gateEmailView } from '@/lib/email-gate';
+import { kalenderAusLink } from '@/lib/kalender';
 import { SHORTCUTS, isRichTextTarget } from '@/lib/shortcuts';
 import { Keys } from '@/components/keys';
 import { useFullScreen } from '@/hooks/use-full-screen';
@@ -67,6 +68,7 @@ import { NewPresentationDialog } from '@/components/new-presentation-dialog';
 import { ChatHistoryView } from '@/components/chat-history-view';
 import { TodoView } from '@/components/todo-view';
 import { MeetingsView } from '@/components/meetings-view';
+import { KalenderView } from '@/components/kalender-view';
 import { CodeView, type ActiveCodeSession } from '@/components/code/code-view';
 import { CodeWorkspaceDrawer } from '@/components/code/workspace-drawer';
 import type { CodePanel } from '@/components/code/code-panels';
@@ -217,7 +219,7 @@ function toSpeakableText(markdown: string): string {
 // switches, scroll preserved) while React pauses their effects. The rest
 // (overlays, file editors, the full-screen chat) mount and unmount as before.
 type MiddleView =
-  | 'browser' | 'home' | 'suggested-topics' | 'meetings' | 'code' | 'live-notes'
+  | 'browser' | 'home' | 'suggested-topics' | 'meetings' | 'kalender' | 'code' | 'live-notes'
   | 'bg-tasks' | 'apps' | 'integrations' | 'spaces' | 'email' | 'workspace' | 'knowledge'
   | 'chat-history' | 'bases' | 'graph' | 'file' | 'task' | 'chat'
 
@@ -585,6 +587,7 @@ type ViewState =
   | { type: 'task'; name: string }
   | { type: 'suggested-topics' }
   | { type: 'meetings' }
+  | { type: 'kalender' }
   | { type: 'live-notes' }
   | { type: 'email'; threadId?: string; searchQuery?: string }
   | { type: 'workspace'; path?: string; runId?: string; filePath?: string }
@@ -899,6 +902,7 @@ function App() {
   const [isBrowserOpen, setIsBrowserOpen] = useState(false)
   const [isSuggestedTopicsOpen, setIsSuggestedTopicsOpen] = useState(false)
   const [isMeetingsOpen, setIsMeetingsOpen] = useState(false)
+  const [isKalenderOpen, setIsKalenderOpen] = useState(false)
   const [isLiveNotesOpen, setIsLiveNotesOpen] = useState(false)
   const [isBgTasksOpen, setIsBgTasksOpen] = useState(false)
   const [isAppsOpen, setIsAppsOpen] = useState(false)
@@ -4779,12 +4783,13 @@ function App() {
   // scroll controller now — see lib/chat-scroll.ts (keyed by tab.chatId).
 
   // No section, file, or task open: the Assistant page.
-  const isFullScreenChat = !selectedPath && !isGraphOpen && !isSuggestedTopicsOpen && !isMeetingsOpen && !isLiveNotesOpen && !isBgTasksOpen && !isAppsOpen && !isIntegrationsOpen && !isSpacesOpen && !isEmailOpen && !isKnowledgeViewOpen && !isChatHistoryOpen && !isHomeOpen && !isCodeOpen && !selectedBackgroundTask && !isBrowserOpen
+  const isFullScreenChat = !selectedPath && !isGraphOpen && !isSuggestedTopicsOpen && !isMeetingsOpen && !isKalenderOpen && !isLiveNotesOpen && !isBgTasksOpen && !isAppsOpen && !isIntegrationsOpen && !isSpacesOpen && !isEmailOpen && !isKnowledgeViewOpen && !isChatHistoryOpen && !isHomeOpen && !isCodeOpen && !selectedBackgroundTask && !isBrowserOpen
 
   const currentViewState = React.useMemo<ViewState>(() => {
     if (selectedBackgroundTask) return { type: 'task', name: selectedBackgroundTask }
     if (isEmailOpen) return { type: 'email' }
     if (isMeetingsOpen) return { type: 'meetings' }
+    if (isKalenderOpen) return { type: 'kalender' }
     if (isLiveNotesOpen) return { type: 'live-notes' }
     if (isSuggestedTopicsOpen) return { type: 'suggested-topics' }
     if (isKnowledgeViewOpen) return { type: 'knowledge-view', folderPath: knowledgeViewFolderPath ?? undefined, mode: knowledgeViewMode }
@@ -4800,7 +4805,7 @@ function App() {
     if (selectedPath) return { type: 'file', path: selectedPath }
     if (isGraphOpen) return { type: 'graph' }
     return { type: 'chat', runId }
-  }, [selectedBackgroundTask, isEmailOpen, isMeetingsOpen, isLiveNotesOpen, isBgTasksOpen, isAppsOpen, isIntegrationsOpen, isSpacesOpen, spaceSelection, railSelection, isSuggestedTopicsOpen, selectedPath, isGraphOpen, isKnowledgeViewOpen, knowledgeViewFolderPath, knowledgeViewMode, isChatHistoryOpen, isHomeOpen, isCodeOpen, runId])
+  }, [selectedBackgroundTask, isEmailOpen, isMeetingsOpen, isKalenderOpen, isLiveNotesOpen, isBgTasksOpen, isAppsOpen, isIntegrationsOpen, isSpacesOpen, spaceSelection, railSelection, isSuggestedTopicsOpen, selectedPath, isGraphOpen, isKnowledgeViewOpen, knowledgeViewFolderPath, knowledgeViewMode, isChatHistoryOpen, isHomeOpen, isCodeOpen, runId])
 
   // Navigation handlers can be invoked from closures frozen in older renders
   // (Spaces' MessageRow memoizes by data and ignores handler identity), so
@@ -4825,6 +4830,7 @@ function App() {
       case 'code': return 'Projects'
       case 'email': return 'Email'
       case 'meetings': return 'Meetings'
+      case 'kalender': return 'Kalender'
       case 'live-notes': return 'Live notes'
       case 'bg-tasks': return 'Background tasks'
       case 'apps': return 'Apps'
@@ -4859,6 +4865,7 @@ function App() {
     setIsBrowserOpen(false)
     setIsSuggestedTopicsOpen(false)
     setIsMeetingsOpen(false)
+    setIsKalenderOpen(false)
     setIsLiveNotesOpen(false)
     setIsBgTasksOpen(false)
     setIsAppsOpen(false)
@@ -5243,6 +5250,11 @@ function App() {
       case 'meetings':
         setIsMeetingsOpen(true)
         return
+      case 'kalender':
+        // Feature-flag gate, as for Spaces below: every route into the
+        // calendar funnels through here, so with the flag off none opens it.
+        if (KALENDER_ENABLED) setIsKalenderOpen(true)
+        return
       case 'live-notes':
         setIsLiveNotesOpen(true)
         return
@@ -5516,6 +5528,10 @@ function App() {
     void navigateToView({ type: 'meetings' })
   }, [navigateToView])
 
+  const openKalenderView = useCallback(() => {
+    void navigateToView({ type: 'kalender' })
+  }, [navigateToView])
+
   const openCodeView = useCallback(() => {
     void navigateToView({ type: 'code' })
   }, [navigateToView])
@@ -5659,6 +5675,11 @@ function App() {
       const link = parseSpacesLink(url)
       if (link) {
         void openSpacesLink(link)
+        return
+      }
+      const kalender = kalenderAusLink(url)
+      if (kalender) {
+        void navigateToViewRef.current(kalender)
         return
       }
       const view = parseDeepLink(url)
@@ -5858,6 +5879,7 @@ function App() {
         case 'home': void navigateToView({ type: 'home' }); break
         case 'email': void navigateToView({ type: 'email' }); break
         case 'meetings': void navigateToView({ type: 'meetings' }); break
+        case 'kalender': if (KALENDER_ENABLED) openKalenderView(); break
         case 'live-notes': void navigateToView({ type: 'live-notes' }); break
         case 'bg-tasks': void navigateToView({ type: 'bg-tasks' }); break
         case 'chat-history': void navigateToView({ type: 'chat-history' }); break
@@ -7219,7 +7241,7 @@ function App() {
   const selectedTask = selectedBackgroundTask
     ? backgroundTasks.find(t => t.name === selectedBackgroundTask)
     : null
-  const isRightPaneContext = Boolean(selectedPath || isGraphOpen || isSuggestedTopicsOpen || isMeetingsOpen || isLiveNotesOpen || isBgTasksOpen || isAppsOpen || isIntegrationsOpen || isSpacesOpen || isEmailOpen || isKnowledgeViewOpen || isChatHistoryOpen || isHomeOpen || isCodeOpen || isBrowserOpen)
+  const isRightPaneContext = Boolean(selectedPath || isGraphOpen || isSuggestedTopicsOpen || isMeetingsOpen || isKalenderOpen || isLiveNotesOpen || isBgTasksOpen || isAppsOpen || isIntegrationsOpen || isSpacesOpen || isEmailOpen || isKnowledgeViewOpen || isChatHistoryOpen || isHomeOpen || isCodeOpen || isBrowserOpen)
   // Code mode with a session selected: the chat is the main surface — the
   // middle pane is just the session rail and the chat fills the rest, with
   // the workspace drawer at its edge. Before a session is picked the empty
@@ -7277,6 +7299,7 @@ function App() {
     : isHomeOpen ? 'home'
     : isSuggestedTopicsOpen ? 'suggested-topics'
     : isMeetingsOpen ? 'meetings'
+    : isKalenderOpen ? 'kalender'
     : isCodeOpen ? 'code'
     : isLiveNotesOpen ? 'live-notes'
     : isBgTasksOpen ? 'bg-tasks'
@@ -7316,6 +7339,7 @@ function App() {
       : isHomeOpen ? 'home'
       : isEmailOpen ? 'email'
       : isMeetingsOpen ? 'meetings'
+      : isKalenderOpen ? 'kalender'
       : isCodeOpen ? 'workspaces'
       : (isKnowledgeViewOpen || isGraphOpen || (selectedPath != null && selectedPath.startsWith('knowledge/'))) ? 'knowledge'
       : isBgTasksOpen ? 'agents'
@@ -7326,8 +7350,9 @@ function App() {
       // own surface — it carries the dock dot and the switcher's MRU rank.
       : isFullScreenChat ? 'assistant'
       : null
-    ) as 'assistant' | 'home' | 'email' | 'meetings' | 'code' | 'knowledge' | 'agents' | 'apps' | 'integrations' | 'spaces' | 'workspaces' | null,
+    ) as 'assistant' | 'home' | 'email' | 'meetings' | 'kalender' | 'code' | 'knowledge' | 'agents' | 'apps' | 'integrations' | 'spaces' | 'workspaces' | null,
     onOpenMeetings: openMeetingsView,
+    onOpenKalender: openKalenderView,
     onOpenCode: openCodeView,
     onOpenBgTasks: () => { setBgTaskInitialSlug(null); setBgTaskSlugVersion((v) => v + 1); openBgTasksView() },
     onOpenApps: openAppsGrid,
@@ -7656,6 +7681,11 @@ function App() {
                   />
                 </div>
                 </KeepAliveSection>
+              )}
+              {activeMiddle === 'kalender' && (
+                <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                  <KalenderView />
+                </div>
               )}
               {sectionMounted('code') && (
                 <KeepAliveSection visible={activeMiddle === 'code'}>

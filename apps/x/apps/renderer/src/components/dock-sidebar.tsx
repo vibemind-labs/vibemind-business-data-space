@@ -12,6 +12,7 @@ import { Bell,
   AppWindow,
   ArrowUpRight,
   Bot,
+  CalendarDays,
   FileText,
   FilePlus,
   Folder,
@@ -76,7 +77,7 @@ import { getPinnedApps, onPinnedAppsChanged, unpinApp } from "@/lib/pinned-apps"
 import { isOutOfCredits, CREDIT_EXHAUSTED_EVENT, CREDIT_REPLENISHED_EVENT } from "@/lib/credit-status"
 import { SettingsDialog } from "@/components/settings-dialog"
 import { SidebarCreditRewards } from "@/components/sidebar-credit-rewards"
-import { EMAIL_ENABLED, SPACES_ENABLED } from "@/lib/feature-flags"
+import { EMAIL_ENABLED, KALENDER_ENABLED, SPACES_ENABLED } from "@/lib/feature-flags"
 import { OrgMonogram, type SpaceSelection } from "@/components/spaces-view"
 import { openServerDialog } from "@/lib/server-dialog"
 import { openSelfDirect, useSpacesOrgs, type OrgWithSpaces } from "@/hooks/use-spaces"
@@ -171,6 +172,7 @@ export type DockSidebarProps = {
   knowledgeActions: DockKnowledgeActions
   bgTaskSummaries?: TaskSummary[]
   onOpenMeetings?: () => void
+  onOpenKalender?: () => void
   onOpenCode?: () => void
   onOpenBgTasks?: () => void
   onOpenApps?: () => void
@@ -202,7 +204,7 @@ export type DockSidebarProps = {
   /** Starts the mascot-guided product tour. */
   onStartTour?: () => void
   /** Which primary destination is currently active, for the running dot. */
-  activeNav?: 'assistant' | 'home' | 'email' | 'meetings' | 'code' | 'knowledge' | 'agents' | 'apps' | 'integrations' | 'spaces' | 'workspaces' | null
+  activeNav?: 'assistant' | 'home' | 'email' | 'meetings' | 'kalender' | 'code' | 'knowledge' | 'agents' | 'apps' | 'integrations' | 'spaces' | 'workspaces' | null
   /** Live meeting recording state, so the Meetings tile can show it. */
   meetingRecordingState?: 'idle' | 'connecting' | 'recording' | 'stopping'
   recordingMeetingSource?: string | null
@@ -576,6 +578,7 @@ export function DockSidebar({
   knowledgeActions,
   bgTaskSummaries = [],
   onOpenMeetings,
+  onOpenKalender,
   onOpenBgTasks,
   onOpenApps,
   onOpenIntegrations,
@@ -1021,6 +1024,13 @@ export function DockSidebar({
           onClick: () => { closeFlyouts(); onOpenMeetings?.() },
         },
       },
+      ...(KALENDER_ENABLED ? [{
+        item: {
+          key: 'kalender', label: 'Kalender', icon: CalendarDays, tourId: 'nav-kalender',
+          running: activeNav === 'kalender',
+          onClick: () => { closeFlyouts(); onOpenKalender?.() },
+        },
+      }] : []),
       {
         item: {
           key: 'home', label: 'Todo', icon: ListTodo, tourId: 'nav-home',
@@ -1123,7 +1133,7 @@ export function DockSidebar({
     return items
   }, [
     activeNav, closeFlyouts, onOpenHome, unreadEmailCount, previewEmail, onOpenEmail,
-    meetingIsRecording, meetingSublabel, onOpenMeetings,
+    meetingIsRecording, meetingSublabel, onOpenMeetings, onOpenKalender,
     knowledgeUpdatedLabel, knowledgeActions, onOpenApps, onOpenIntegrations, pinnedApps, onOpenApp,
     bgAgentsFailed, bgAgentsLabel,
     switcherOnly, openLastSpace, onOpenChatHistory,

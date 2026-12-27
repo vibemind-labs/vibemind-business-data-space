@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   AppWindow,
   Bot,
+  CalendarDays,
   FileText,
   Folder,
   AlertTriangle,
@@ -85,7 +86,7 @@ import { SHORTCUTS } from "@/lib/shortcuts"
 import { useCodeSessions } from "@/components/code/use-code-sessions"
 import { useUnreadCodeSessions } from "@/components/code/session-read-state"
 import { UnreadBadge } from "@/components/spaces/unread-badge"
-import { EMAIL_ENABLED, SPACES_ENABLED } from "@/lib/feature-flags"
+import { EMAIL_ENABLED, KALENDER_ENABLED, SPACES_ENABLED } from "@/lib/feature-flags"
 import type { SpaceSelection } from "@/components/spaces-view"
 import { MascotFaceIcon } from "@/components/talking-head"
 import { extractConferenceLink } from "@/lib/calendar-event"
@@ -199,6 +200,7 @@ type SidebarContentPanelProps = {
   knowledgeActions: KnowledgeActions
   bgTaskSummaries?: TaskSummary[]
   onOpenMeetings?: () => void
+  onOpenKalender?: () => void
   onOpenCode?: () => void
   onOpenBgTasks?: () => void
   onOpenApps?: () => void
@@ -228,7 +230,7 @@ type SidebarContentPanelProps = {
   /** Starts the mascot-guided product tour. */
   onStartTour?: () => void
   /** Which primary destination is currently active, for nav highlighting. */
-  activeNav?: 'assistant' | 'home' | 'email' | 'meetings' | 'code' | 'knowledge' | 'agents' | 'apps' | 'integrations' | 'spaces' | 'workspaces' | null
+  activeNav?: 'assistant' | 'home' | 'email' | 'meetings' | 'kalender' | 'code' | 'knowledge' | 'agents' | 'apps' | 'integrations' | 'spaces' | 'workspaces' | null
   /** Live meeting recording state, so the recording row can show its indicator/stop. */
   meetingRecordingState?: 'idle' | 'connecting' | 'recording' | 'stopping'
   recordingMeetingSource?: string | null
@@ -455,6 +457,7 @@ export function SidebarContentPanel({
   knowledgeActions,
   bgTaskSummaries = [],
   onOpenMeetings,
+  onOpenKalender,
   onOpenBgTasks,
   onOpenApps,
   onOpenIntegrations,
@@ -1028,6 +1031,12 @@ export function SidebarContentPanel({
                 </div>
               ) : null}
             </SidebarMenuItem>
+            {KALENDER_ENABLED && <SidebarMenuItem>
+              <SidebarMenuButton data-tour-id="nav-kalender" isActive={activeNav === 'kalender'} onClick={onOpenKalender}>
+                <CalendarDays />
+                <span className="flex-1 truncate">Kalender</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>}
             <SidebarMenuItem>
               <SidebarMenuButton data-tour-id="nav-home" isActive={activeNav === 'home'} onClick={onOpenHome}>
                 <ListTodo />

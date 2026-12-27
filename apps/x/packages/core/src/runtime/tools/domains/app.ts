@@ -30,7 +30,7 @@ export const appNavigationTools: z.infer<typeof BuiltinToolsSchema> = {
             // open-app
             appId: z.string().optional().describe("App folder slug under ~/.rowboat/apps (for open-app) — opens the app in the middle pane."),
             // open-view / read-view
-            view: z.enum(["home", "email", "meetings", "live-notes", "bg-tasks", "chat-history", "knowledge", "workspace", "code", "bases", "graph", "apps"]).optional().describe("Which view to open (open-view) or read (read-view; supported for read: email, bg-tasks, chat-history, apps)"),
+            view: z.enum(["home", "email", "meetings", "live-notes", "bg-tasks", "chat-history", "knowledge", "workspace", "code", "bases", "graph", "apps", "kalender"]).optional().describe("Which view to open (open-view) or read (read-view; supported for read: email, bg-tasks, chat-history, apps). kalender = the Sales calendar (month/week/day sheet), only inside the VibeMind app; use it when the user says „öffne den Kalender“"),
             // read-view (email)
             query: z.string().optional().describe("For read-view on email: runs a LIVE search over the user's ENTIRE mailbox (not just synced mail) via the connected provider's native search — Gmail search operators (from:, to:, subject:, before:/after:, has:attachment, OR) or Outlook KQL (from:, subject:, received>=, hasattachment:true), plus quoted phrases. Omit to list the latest important inbox threads."),
             limit: z.number().int().min(1).max(50).optional().describe("For read-view: max items to return (default 15)"),
@@ -82,6 +82,10 @@ export const appNavigationTools: z.infer<typeof BuiltinToolsSchema> = {
 
                 case 'open-view': {
                     const view = input.view as string;
+                    // Only the VibeMind app has the calendar; elsewhere the renderer ignores it.
+                    if (view === 'kalender') {
+                        return { success: true, action: 'open-view', view, note: 'Only visible inside the VibeMind app.' };
+                    }
                     return { success: true, action: 'open-view', view };
                 }
 

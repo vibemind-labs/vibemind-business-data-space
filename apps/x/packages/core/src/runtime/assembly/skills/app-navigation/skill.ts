@@ -57,7 +57,9 @@ markdown files in the workspace) and then open-note / open-item to show them.
 - ` + "`kind: \"session\"`" + ` + ` + "`sessionId`" + ` (from read-view chat-history)
 
 ### open-view — just switch the screen
-` + "`view`" + `: ` + "`home | email | meetings | live-notes | bg-tasks | chat-history | knowledge | workspace | code | bases | graph | apps`" + `
+` + "`view`" + `: ` + "`home | email | meetings | live-notes | bg-tasks | chat-history | knowledge | workspace | code | bases | graph | apps | kalender`" + `
+kalender = the Sales calendar (month/week/day sheet), only inside the VibeMind app;
+use it when the user says „öffne den Kalender“.
 Use when the user asks to "go to"/"show" a view without a question to answer.
 
 ## Answering from Rowboat apps (any app — match by description)

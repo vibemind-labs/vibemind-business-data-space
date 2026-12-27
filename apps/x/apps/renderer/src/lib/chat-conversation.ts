@@ -305,6 +305,7 @@ const APP_VIEW_LABELS: Record<string, string> = {
   home: 'home',
   email: 'email',
   meetings: 'meetings',
+  kalender: 'Kalender',
   'live-notes': 'live notes',
   'bg-tasks': 'background agents',
   'chat-history': 'chat history',
