@@ -37,7 +37,7 @@ export type Steuerung = { [K in keyof SteuerungWerte]: SteuerungWerte[K][number]
 export const STEUERUNG_ANZEIGE: { [K in keyof SteuerungWerte]: { name: string; werte: Record<SteuerungWerte[K][number], string> } } = {
   vorwissen: { name: 'Vorwissen', werte: { laie: 'Laie', praktiker: 'Praktiker', fachperson: 'Fachperson' } },
   ziel: { name: 'Ziel', werte: { neugier: 'Neugier', entscheiden: 'Entscheiden', lernen: 'Lernen', handeln: 'Handeln' } },
-  ton: { name: 'Ton', werte: { locker: 'locker', freundlich_sachlich: 'freundlich und sachlich', nuechtern: 'nüchtern' } },
+  ton: { name: 'Ton', werte: { locker: 'locker', freundlich_sachlich: 'freundlich-sachlich', nuechtern: 'nüchtern' } },
   anrede: { name: 'Anrede', werte: { du: 'du', sie: 'Sie' } },
   humor: { name: 'Humor', werte: { keiner: 'keiner', leicht: 'leicht', deutlich: 'deutlich' } },
   spannung: { name: 'Spannung', werte: { ruhig: 'ruhig', mittel: 'mittel', aufregend: 'aufregend' } },

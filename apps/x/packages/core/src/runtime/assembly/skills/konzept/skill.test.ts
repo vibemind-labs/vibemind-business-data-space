@@ -229,6 +229,10 @@ describe('Fähigkeit konzept: Steuerung', () => {
 
   it('liest den Standard aus dem Kopf der Marke.md; bisher ohne weiteren Wert zählt als keine Vorgabe', () => {
     expect(abschnitt).toContain('knowledge/companys/<Firma>/Marke.md');
+    // Das Muster braucht den Ordner: „Marke.md“ allein trifft nur die oberste Ebene.
+    expect(abschnitt).toContain('`{ "pattern": "^video_", "searchPath": "knowledge/companys", "fileGlob": "*/Marke.md" }`');
+    expect(abschnitt).toMatch(/No hit, or no such folder: no brand has settings, ask nothing/);
+    expect(abschnitt).toMatch(/You are not told the active brand/);
     expect(abschnitt).toContain('`video_buendel`');
     expect(abschnitt).toContain('`video_<key>`');
     expect(abschnitt).toMatch(/`video_buendel: bisher` and no other `video_…` value has no settings/);
@@ -237,12 +241,13 @@ describe('Fähigkeit konzept: Steuerung', () => {
   it('Abweichung: Vorschlag in einem Satz, geschrieben erst nach Zustimmung', () => {
     expect(abschnitt).toContain('„Marke steht auf Sie und nüchtern, für diese Zielgruppe schlage ich du und leichten Humor vor.“');
     expect(abschnitt).toMatch(/in ONE sentence/);
-    expect(abschnitt).toMatch(/only after the user agrees/);
+    expect(abschnitt).toMatch(/before writing, propose the change in ONE sentence/);
+    expect(abschnitt).toMatch(/Without a yes the brand's standard stays/);
   });
 
-  it('ohne Vorgabe und Bestätigung bleibt steuerung weg, auch in Hintergrundaufgaben; Angebot höchstens einmal', () => {
+  it('ohne Vorgabe und Bestätigung bleibt steuerung weg, auch in Hintergrundaufgaben, und niemand wird gefragt', () => {
     expect(abschnitt).toMatch(/leave `steuerung` out[^\n]*background task/);
-    expect(abschnitt).toMatch(/offer the choices once[^\n]*do not ask again/);
+    expect(abschnitt).toMatch(/Do not ask about the settings/);
   });
 
   it('hat je Ziel und Erzählform einen Baustein; mit Steuerung gelten sie vor „How to write it“', () => {

@@ -97,14 +97,16 @@ Bundles, values in the order above:
 - \`entscheider\`: praktiker, entscheiden, nuechtern, sie, keiner, mittel, erklaerung, unterlagen
 - \`jung_locker\`: laie, neugier, locker, du, deutlich, aufregend, fallgeschichte, unterlagen
 
-**The brand's standard.** Before writing a video concept, read the head section (the \`key: value\` lines between the two \`---\` at the top) of the active brand's \`knowledge/companys/<Firma>/Marke.md\` with \`file-readText\`. The active brand is the one the conversation is about, or the only one there is; if several are possible, search \`knowledge/companys/\` for \`video_\` with \`file-grep\`. No hit in a \`Marke.md\` means no settings; otherwise ask ONE question for the brand in a chat, and in a background task treat it as a brand without settings. Per key, the first valid value counts: \`video_<key>\` (for example \`video_ton\`), then the bundle named in \`video_buendel\`, then the basic value. Skip a value that is not in the lists above. A brand with no valid \`video_…\` value, or with \`video_buendel: bisher\` and no other \`video_…\` value has no settings.
+**The brand's standard.** Before writing a video concept, call \`file-grep\` with \`{ "pattern": "^video_", "searchPath": "knowledge/companys", "fileGlob": "*/Marke.md" }\` (the \`*/\` is needed). No hit, or no such folder: no brand has settings, ask nothing. With a hit, find the active brand. You are not told the active brand, so take it from the conversation; if it is unclear, ask ONE question for it in a chat, and in a background task leave \`steuerung\` out. Then read the head section (the \`key: value\` lines between the two \`---\` at the top) of its \`knowledge/companys/<Firma>/Marke.md\` with \`file-readText\`; \`video_…\` lines further down do not count. Per key, the first valid value counts: \`video_<key>\` (for example \`video_ton\`), then the bundle named in \`video_buendel\`, then the basic value. Skip a value that is not in the lists above. A brand with no valid \`video_…\` value, or with \`video_buendel: bisher\` and no other \`video_…\` value has no settings.
 
 **When to write it:**
 - The brand has settings: write \`steuerung\` with all eight values.
 - The user names or confirms values or a bundle (in the request or later): these win over the brand. Write all eight, the rest from the brand's standard or the basic values.
-- The brand has no settings and nobody confirmed anything: leave \`steuerung\` out, also in a background task. The video is then made as before. In a chat you may offer the choices once, in one short sentence after the concept is written; if the user does not take it up, do not ask again.
+- The brand has no settings and nobody confirmed anything: leave \`steuerung\` out, also in a background task. The video is then made as before. Do not ask about the settings; if the user brings them up, explain the choices briefly.
 
-**Suggesting something else for this audience.** If the brand has settings but the \`zielgruppe\` of this concept calls for other values, write the brand's values and propose the change in ONE sentence, in addition to the sentence about what you made, for example: „Marke steht auf Sie und nüchtern, für diese Zielgruppe schlage ich du und leichten Humor vor.“ Put the proposed values in only after the user agrees. In a background task keep the brand's values.
+**Suggesting something else for this audience.** If the brand has settings but the \`zielgruppe\` of this concept calls for other values, then in a chat, before writing, propose the change in ONE sentence, for example: „Marke steht auf Sie und nüchtern, für diese Zielgruppe schlage ich du und leichten Humor vor.“ Without a yes the brand's standard stays; in a background task use it without asking.
+
+To the user, say the German names the page shows ("nüchtern", "Frage und Antwort"), never the keys and values of the data block.
 
 **Building the concept from \`ziel\` and \`erzaehlform\`.** With a \`steuerung\`, these blocks win over "How to write it" wherever the two differ, above all for hook and closing: only \`handeln\` ends with a next step. Without a \`steuerung\`, "How to write it" applies unchanged.
 
@@ -168,7 +170,7 @@ Data protection: what is in the concept goes to the video model and may end up i
 - [ ] Nothing external (no http(s) resource, no font, no image URL); images only as \`data:\`.
 - [ ] Links and note references are click handlers with \`postMessage\`, no \`href\`/\`target\`.
 - [ ] Video concept: template used, only the data block changed, 8–15 scenes, 3–5 minutes, at most 8 stages.
-- [ ] \`steuerung\`: head section of the brand's \`Marke.md\` read; all eight values if the brand has settings or the user confirmed values, otherwise left out; hook, stages and closing follow \`ziel\` and \`erzaehlform\`; a deviation is proposed in one sentence, not written unasked.
+- [ ] \`steuerung\`: head section of the brand's \`Marke.md\` read; all eight values if the brand has settings or the user confirmed values, otherwise left out; hook, stages and closing follow \`ziel\` and \`erzaehlform\`; a deviation is proposed in one sentence and written only after a yes.
 - [ ] No \`executeCommand\` on concepts: read and check only with \`file-readText\`, change only with \`file-editText\`; no helper scripts.
 - [ ] Handover only on explicit request; \`video.auftrag\` is written only when the user gives you the order number.
 - [ ] Video request: any request for a video or Erklärvideo from a concept counts as explicit; unclear concept → one question for the name, never pick one yourself; one sentence that it goes straight to the Werkbank and starts a paid video, then call \`executeMcpTool\` right away; never search settings, \`config/\` or \`mcp.json\` for the Werkbank.
