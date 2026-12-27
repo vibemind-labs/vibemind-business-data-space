@@ -551,6 +551,8 @@ export function ModelSelector({
   // The floating effort panel. Portalled to <body> (PopoverContent clips);
   // the popover is modal, so pointer-events must be re-enabled explicitly
   // and PopoverContent's onInteractOutside must ignore clicks landing here.
+  // Not Radix, so it stamps data-slot/data-state itself: hasBlockingOverlay
+  // needs them to keep native views from covering it.
   const renderEffortSubPanel = () => {
     if (!open || !sub) return null
     // The panel's ticked level: the value's own effort for the currently
@@ -560,6 +562,8 @@ export function ModelSelector({
     return createPortal(
       <div
         ref={subPanelRef}
+        data-slot="dropdown-menu-sub-content"
+        data-state="open"
         style={{ position: 'fixed', top: sub.top, left: sub.left, width: SUB_PANEL_WIDTH, pointerEvents: 'auto' }}
         className="z-50 rounded-2xl border-none bg-popover p-2 text-popover-foreground shadow-[var(--rowboat-shadow)]"
         onMouseEnter={() => {

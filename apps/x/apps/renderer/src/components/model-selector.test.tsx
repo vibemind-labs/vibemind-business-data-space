@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { __resetModelsForTests } from '@/hooks/use-models'
+import { hasBlockingOverlay } from '@/lib/blocking-overlay'
 import { ModelSelector } from './model-selector'
 
 // Radix popper content needs these in jsdom.
@@ -254,5 +255,43 @@ describe('ModelSelector', () => {
     const custom = await screen.findByText('Use "my-custom-model"')
     fireEvent.click(custom)
     expect(onChange).toHaveBeenCalledWith({ provider: 'anthropic', model: 'my-custom-model' })
+  })
+
+  it('the open effort panel counts as a blocking overlay for native views, only while it is open', async () => {
+    serveTwoProviders()
+    // jsdom has no layout: only the effort panel gets a box, at the place its own style names.
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.parentElement === document.body && this.style.position === 'fixed' && this.textContent?.startsWith('Effort')
+        ? new DOMRect(parseFloat(this.style.left), parseFloat(this.style.top), parseFloat(this.style.width), 120)
+        : new DOMRect()
+    })
+    try {
+      render(
+        <ModelSelector
+          variant="field"
+          value={null}
+          onChange={() => {}}
+          defaultOption={{ label: 'Default' }}
+          staticOptions={[{ id: 'opus', label: 'Opus' }]}
+          effortSelectable
+          effortLevels={[{ value: '', label: 'Auto' }, { value: 'high', label: 'High' }]}
+        />,
+      )
+      await openMenu()
+      const nativeView = new DOMRect(100, 50, 900, 600)
+      expect(hasBlockingOverlay(document, nativeView)).toBe(false)
+
+      fireEvent.mouseEnter(screen.getByText('Opus').closest('[role="option"]')!)
+      expect(await screen.findByText('High')).toBeInTheDocument()
+      expect(hasBlockingOverlay(document, nativeView)).toBe(true)
+      // A view the panel does not touch stays uncovered.
+      expect(hasBlockingOverlay(document, new DOMRect(600, 50, 400, 600))).toBe(false)
+
+      fireEvent.click(screen.getByText('High'))
+      expect(screen.queryByText('High')).toBeNull()
+      expect(hasBlockingOverlay(document, nativeView)).toBe(false)
+    } finally {
+      rects.mockRestore()
+    }
   })
 })
