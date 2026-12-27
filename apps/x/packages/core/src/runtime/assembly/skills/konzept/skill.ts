@@ -90,7 +90,7 @@ The values in this example are also the basic values for every key nobody has se
 - \`humor\` (how much of it): \`keiner\`, \`leicht\`, \`deutlich\`
 - \`spannung\` (strength of the opening, pace): \`ruhig\`, \`mittel\`, \`aufregend\`
 - \`erzaehlform\` (order of the scenes): \`erklaerung\`, \`fallgeschichte\`, \`frage_antwort\`, \`schritt_fuer_schritt\`
-- \`belege\` (facts are backed either way): \`unterlagen\` (sources are not named), \`quelle_nennen\` (the video names its sources)
+- \`belege\` (facts are backed either way): \`unterlagen\` (a source is named only where that helps the viewer), \`quelle_nennen\` (the video names its sources)
 
 Bundles, values in the order above:
 - \`bisher\` („wie bisher“): no values, the same as nothing set

@@ -216,6 +216,12 @@ describe('Fähigkeit konzept: Steuerung', () => {
     }
   });
 
+  it('sagt bei belege, dass unterlagen eine Quelle nur dort nennt, wo es hilft', () => {
+    const z = zeile('- `belege` ');
+    expect(z).toContain('`unterlagen` (a source is named only where that helps the viewer)');
+    expect(z).not.toContain('not named');
+  });
+
   it('Bündel und Grundsatz stehen vollständig in Feld-Reihenfolge', () => {
     expect(zeile('- `fortbildung` („Fortbildung“): ')).toContain('fachperson, lernen, freundlich_sachlich, sie, keiner, ruhig, erklaerung, quelle_nennen');
     expect(zeile('- `entscheider` („Entscheider“): ')).toContain('praktiker, entscheiden, nuechtern, sie, keiner, mittel, erklaerung, unterlagen');
