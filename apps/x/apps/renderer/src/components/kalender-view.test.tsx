@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { KALENDER_TEXT, KalenderView } from './kalender-view'
+import { KonzeptLesefassung } from './konzept-lesefassung'
 
 const FLAECHE = { x: 272, y: 120, width: 900, height: 600 }
 let calls: Array<[string, unknown]> = []
@@ -113,5 +114,48 @@ describe('KalenderView', () => {
     await act(() => new Promise<void>((fertig) => setTimeout(fertig, 0)))
     expect(calls.filter(([c]) => c === 'kalender:aktion')).toHaveLength(2)
     expect(screen.getByRole('status').textContent).toContain('Sales ist nicht erreichbar')
+  })
+})
+
+describe('Wechsel zwischen gezeichnetem Konzept und Kalender', () => {
+  const PFAD = 'knowledge/Konzepte/A.html'
+  // Wie in der Mitte der App: ein Zeichnen nimmt die eine Ansicht heraus und setzt die andere ein.
+  const Mitte = ({ vorn }: { vorn: 'konzept' | 'kalender' }) =>
+    vorn === 'konzept' ? <KonzeptLesefassung html="<h1>Quitte</h1>" path={PFAD} /> : <KalenderView />
+  const gemeldet = () => calls.filter(([c]) => c !== 'on').map(([c, a]) => [c, (a as { lage?: string }).lage])
+  // Auch eine späte Meldung der alten Ansicht (nächste Bilder) soll hier auffallen.
+  const bilderAbwarten = () => act(() => new Promise<void>((fertig) => setTimeout(fertig, 60)))
+
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return ['kalender-flaeche', 'konzept-lesefassung'].includes(this.dataset.testid ?? '')
+        ? new DOMRect(272, 120, 900, 600)
+        : new DOMRect()
+    })
+  })
+
+  it('Konzept → Kalender: erst „weg" für das Konzept, dann liegt der Kalender da', async () => {
+    const { rerender } = render(<Mitte vorn="konzept" />)
+    await waitFor(() => expect(gemeldet().at(-1)).toEqual(['konzept:gezeichnetLage', 'sichtbar']))
+    calls = []
+    rerender(<Mitte vorn="kalender" />)
+    await bilderAbwarten()
+    expect(gemeldet()).toEqual([
+      ['konzept:gezeichnetLage', 'weg'],
+      ['kalender:lage', 'sichtbar'],
+    ])
+  })
+
+  it('Kalender → Konzept: erst „weg" für den Kalender, dann wird das Konzept gezeichnet', async () => {
+    const { rerender } = render(<Mitte vorn="kalender" />)
+    await waitFor(() => expect(gemeldet().at(-1)).toEqual(['kalender:lage', 'sichtbar']))
+    calls = []
+    rerender(<Mitte vorn="konzept" />)
+    await bilderAbwarten()
+    expect(gemeldet()).toEqual([
+      ['kalender:lage', 'weg'],
+      ['konzept:gezeichnetZeigen', undefined],
+      ['konzept:gezeichnetLage', 'sichtbar'],
+    ])
   })
 })
