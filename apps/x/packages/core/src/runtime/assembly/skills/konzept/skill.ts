@@ -19,7 +19,7 @@ A concept is ONE self-contained \`.html\` file in the knowledge folder. Rowboat 
 5. **Order inside the file:** \`<title>\` → data block → \`<style>\` → content → \`<script>\`.
 6. **Never invent people or details.** Use no names, contact data or customer details the user did not explicitly give you.
 7. **Do not open the file yourself.** The pane opens and reloads by itself when you write or edit a \`knowledge/**.html\` file. Do not call \`app-navigation\`. After writing, say in ONE sentence what you made or changed. Never paste the HTML into the chat.
-8. **No shell commands on concepts.** Never use \`executeCommand\` on anything under \`knowledge/Konzepte/\` — not to read, not to check, not to clean up. Use only \`file-readText\` and \`file-editText\`. A command on this folder needs the user's approval every time and stops the run. Do not create helper files (such as \`tmp/…\` scripts) for a concept.
+8. **No shell commands on concepts.** Never use \`executeCommand\` on anything under \`knowledge/Konzepte/\` — not to read, not to check, not to clean up. Use only \`file-readText\` and \`file-editText\`, and \`file-writeText\` to write a whole page. A command on this folder needs the user's approval every time and stops the run. Do not create helper files (such as \`tmp/…\` scripts) for a concept.
 
 ## The data block
 
@@ -139,9 +139,9 @@ Replace the title text and the JSON between the data-block tags; adapt \`bezuege
 ## Changing a concept
 
 - Use \`file-editText\` for every change — a targeted edit, never a full rewrite for a small change. If you did not just write the file yourself, re-read it with \`file-readText\` first (the user may have edited it).
-- For a video concept, edit the JSON in the data block ONLY. The template's script redraws the page.
+- For a video concept, edit the JSON in the data block ONLY. The template's script redraws the page. ONE exception to these two rules: an older page that gets a \`steuerung\` (below).
 - Never remove or change the element \`id="rowboat-video-rueckweg"\` or a \`bezuege\` entry ending in \` – Video]]\`; they are written by the Werkbank.
-- Never add \`steuerung\` to an existing concept on your own. If it is there, keep it; change values only when the user asks, always with all eight keys. A new \`ziel\` or \`erzaehlform\` also means refitting hook, stages and closing. An older page has no \`STEUERUNG\` in its script and does not show the settings: when they are added, write it anew from the template with the same title and data, unless it holds \`id="rowboat-video-rueckweg"\`; then change only the data block.
+- Never add \`steuerung\` to an existing concept on your own. If it is there, keep it; change values only when the user asks, always with all eight keys. A new \`ziel\` or \`erzaehlform\` also means refitting hook, stages and closing. An older page has no \`STEUERUNG\` in its script and does not show the settings: when they are added, write the whole page anew from the template with \`file-writeText\` (same path, it replaces the file), keeping the title and everything in the data block, \`bezuege\` and \`auftrag\` included, unless it holds \`id="rowboat-video-rueckweg"\`; then change only the data block.
 - After an edit, re-read the file with \`file-readText\` and look at the data block yourself: still valid JSON, the limits above still hold. No script, no command.
 
 ## Handing over to the Werkbank (Übergabe an die Werkbank)
@@ -170,9 +170,9 @@ Data protection: what is in the concept goes to the video model and may end up i
 - [ ] Data block: \`art\`, \`bezuege\` with \`[[…]]\` for every note used, valid JSON, \`</script\` escaped, at most 20,000 characters (counted as written, including escapes).
 - [ ] Nothing external (no http(s) resource, no font, no image URL); images only as \`data:\`.
 - [ ] Links and note references are click handlers with \`postMessage\`, no \`href\`/\`target\`.
-- [ ] Video concept: template used, only the data block changed, 8–15 scenes, 3–5 minutes, at most 8 stages.
+- [ ] Video concept: template used, only the data block changed (ONE exception: an older page that gets a \`steuerung\`), 8–15 scenes, 3–5 minutes, at most 8 stages.
 - [ ] \`steuerung\`: searched for brand settings; on a hit, head section read; all eight values if the brand has settings or the user confirmed values, otherwise left out; hook, stages and closing follow \`ziel\` and \`erzaehlform\`; a deviation is proposed in one sentence and written only after a yes.
-- [ ] No \`executeCommand\` on concepts: read and check only with \`file-readText\`, change only with \`file-editText\`; no helper scripts.
+- [ ] No \`executeCommand\` on concepts: read and check only with \`file-readText\`, change only with \`file-editText\`, write a whole page with \`file-writeText\`; no helper scripts.
 - [ ] Handover only on explicit request; \`video.auftrag\` is written only when the user gives you the order number.
 - [ ] Video request: any request for a video or Erklärvideo from a concept counts as explicit; unclear concept → one question for the name, never pick one yourself; one sentence that it goes straight to the Werkbank and starts a paid video, then call \`executeMcpTool\` right away; never search settings, \`config/\` or \`mcp.json\` for the Werkbank.
 - [ ] No names or customer details the user did not give; one sentence to the user, no HTML in the chat, no \`app-navigation\`.

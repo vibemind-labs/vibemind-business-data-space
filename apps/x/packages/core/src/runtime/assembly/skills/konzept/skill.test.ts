@@ -252,6 +252,16 @@ describe('Fähigkeit konzept: Steuerung', () => {
     expect(zeile('- **`entscheiden`**')).toContain('The middle answers the objection and covers benefit and effort');
   });
 
+  it('ältere Seite mit neuer Steuerung: die eine Ausnahme, an jeder Regel genannt, mit file-writeText geschrieben', () => {
+    const aendern = skill.slice(skill.indexOf('## Changing a concept'), skill.indexOf('## Handing over'));
+    expect(aendern).toMatch(/edit the JSON in the data block ONLY[^\n]*ONE exception to these two rules: an older page that gets a `steuerung` \(below\)/);
+    expect(aendern).toMatch(/anew from the template with `file-writeText` \(same path, it replaces the file\)[^\n]*`bezuege` and `auftrag` included/);
+    expect(skill).toMatch(/Use only `file-readText` and `file-editText`, and `file-writeText` to write a whole page\./);
+    const liste = skill.slice(skill.indexOf('## Before you finish'));
+    expect(liste).toMatch(/only the data block changed \(ONE exception: an older page that gets a `steuerung`\)/);
+    expect(liste).toMatch(/change only with `file-editText`, write a whole page with `file-writeText`/);
+  });
+
   it('Abweichung: Vorschlag in einem Satz, geschrieben erst nach Zustimmung', () => {
     expect(abschnitt).toContain('„Marke steht auf Sie und nüchtern, für diese Zielgruppe schlage ich du und leichten Humor vor.“');
     expect(abschnitt).toMatch(/in ONE sentence/);
