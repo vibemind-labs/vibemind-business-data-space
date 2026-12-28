@@ -21,7 +21,7 @@ function Satz({ children }: { children: ReactNode }) {
   return <p role="status" className="px-2 py-1.5 text-[13px] text-muted-foreground">{children}</p>
 }
 
-/** Erst nach einer Sekunde, damit die Seite beim Öffnen nicht springt, wenn nichts wartet. */
+/** Beim Öffnen erst nach einer Sekunde, damit die Seite nicht springt, wenn nichts wartet. */
 function Ladehinweis() {
   const [zeigen, setZeigen] = useState(false)
   useEffect(() => {
@@ -34,13 +34,13 @@ function Ladehinweis() {
 /** Was in Sales auf Freigabe wartet. Entschieden wird nicht hier: eine Zeile öffnet das Blatt aus Sales. */
 export function FreigabenAbschnitt({ onOeffnen }: { onOeffnen: (kennung: string) => void }) {
   const { liste, erneut } = useFreigaben()
-  if (liste === null || liste.stand === 'laedt') return <Ladehinweis />
+  if (liste === null) return <Ladehinweis />
   if (liste.stand === 'andere-marke' || liste.stand === 'kein-zugang') return null
   if (liste.stand !== 'da') {
     return (
       <Rahmen>
         <Satz>{FREIGABEN_TEXT[liste.stand]}</Satz>
-        {liste.stand !== 'anmelden' && (
+        {(liste.stand === 'nicht-erreichbar' || liste.stand === 'veraltet') && (
           <button
             type="button"
             onClick={erneut}
@@ -65,7 +65,7 @@ export function FreigabenAbschnitt({ onOeffnen }: { onOeffnen: (kennung: string)
             type="button"
             title={text}
             onClick={() => onOeffnen(e.kennung)}
-            className="group flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors duration-100 hover:bg-foreground/[0.035]"
+            className="group flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors duration-100 hover:bg-foreground/[0.045]"
           >
             <span className="min-w-0 flex-1 truncate text-sm">{text}</span>
             <span className={`shrink-0 text-xs ${e.gescheitert ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'}`}>

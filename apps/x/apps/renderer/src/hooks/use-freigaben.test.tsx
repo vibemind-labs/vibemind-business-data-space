@@ -88,11 +88,11 @@ it('„erneut" zeigt keinen alten Stand und wartet eine laufende Anfrage ab, sta
   await ruhe(60_000)
   expect(offen).toHaveLength(2)
   act(() => result.current.erneut())
-  expect(result.current.liste).toBeNull()
+  expect(result.current.liste).toMatchObject({ stand: 'laedt', eintraege: [] })
   expect(offen).toHaveLength(2)
   // Die Antwort auf die Anfrage von vor dem Klick zählt nicht mehr.
   await antworte({ ...LISTE, stand: 'nicht-erreichbar', eintraege: [], gesamt: 0 })
-  expect(result.current.liste).toBeNull()
+  expect(result.current.liste).toMatchObject({ stand: 'laedt', eintraege: [] })
   expect(offen).toHaveLength(3)
   await antworte()
   expect(result.current.liste).toMatchObject(LISTE)

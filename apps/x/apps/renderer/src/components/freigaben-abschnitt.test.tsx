@@ -108,6 +108,8 @@ describe('FreigabenAbschnitt', () => {
     await zeige(liste([], { stand: 'nicht-erreichbar' }))
     antwort = async () => liste([eintrag('a')])
     fireEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }))
+    // Der Klick wirkt sofort, der Abschnitt verschwindet nicht erst.
+    expect(screen.getByRole('status').textContent).toBe('Freigaben werden geladen …')
     await ruhe()
     expect(screen.getByText('Wartet auf deine Freigabe (1)')).toBeTruthy()
     expect(screen.queryByRole('status')).toBeNull()

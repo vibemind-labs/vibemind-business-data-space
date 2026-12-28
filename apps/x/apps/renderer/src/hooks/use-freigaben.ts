@@ -6,7 +6,7 @@ type Antwort = ipc.IPCChannels['freigaben:liste']['res']
 export type FreigabenListe = Antwort & { geholt: number }
 
 const TAKT_MS = 60_000
-const NICHT_ERREICHBAR: Antwort = { stand: 'nicht-erreichbar', eintraege: [], gesamt: 0, unvollstaendig: false }
+const ohneListe = (stand: Antwort['stand']): Antwort => ({ stand, eintraege: [], gesamt: 0, unvollstaendig: false })
 
 /**
  * Was in Sales auf Freigabe wartet: geholt beim Öffnen der Seite, bei Fokus des Fensters und jede Minute, solange die
@@ -24,7 +24,7 @@ export function useFreigaben(): { liste: FreigabenListe | null; erneut: () => vo
       if (vorbei || laufend.current || document.visibilityState === 'hidden') return
       laufend.current = window.ipc
         .invoke('freigaben:liste', null)
-        .catch(() => NICHT_ERREICHBAR)
+        .catch(() => ohneListe('nicht-erreichbar'))
         .then((antwort) => {
           laufend.current = null
           if (!vorbei) setListe({ ...antwort, geholt: Date.now() })
@@ -41,11 +41,14 @@ export function useFreigaben(): { liste: FreigabenListe | null; erneut: () => vo
       clearInterval(takt)
       window.removeEventListener('focus', holen)
       document.removeEventListener('visibilitychange', holen)
-      // Wer zurückkommt, soll nichts Erledigtes sehen.
-      setListe(null)
+      // Wer zurückkommt, soll nichts Erledigtes sehen. Nach „Erneut versuchen“ bleibt der Ladehinweis stehen.
+      setListe((alt) => (alt?.stand === 'laedt' ? alt : null))
     }
   }, [versuch])
 
-  const erneut = useCallback(() => setVersuch((n) => n + 1), [])
+  const erneut = useCallback(() => {
+    setListe({ ...ohneListe('laedt'), geholt: Date.now() })
+    setVersuch((n) => n + 1)
+  }, [])
   return { liste, erneut }
 }
