@@ -69,7 +69,7 @@ afterEach(() => {
 })
 
 const onFocusComposer = vi.fn()
-const seite = (mehr: { composer?: ReactNode; todosKlicks?: number } = {}) => (
+const seite = (mehr: { composer?: ReactNode; todosRufe?: number } = {}) => (
   <TooltipProvider>
     <TodoSeite onOpenNote={vi.fn()} onOpenInChat={vi.fn()} onFocusComposer={onFocusComposer} composeTarget={{ kind: 'todo' }} {...mehr} />
   </TooltipProvider>
@@ -206,22 +206,22 @@ describe('TodoSeite', () => {
     expect(freigabeCalls()).toEqual([['freigaben:liste', null]])
   })
 
-  it('ein Klick auf „Todos" in der Leiste führt vom Blatt zur Liste; danach öffnet eine Zeile wieder', async () => {
-    const { rerender } = render(seite({ todosKlicks: 0 }))
+  it('ein Aufruf von „Todos" führt vom Blatt zur Liste; danach öffnet eine Zeile wieder', async () => {
+    const { rerender } = render(seite({ todosRufe: 0 }))
     await oeffnen()
     calls = []
-    rerender(seite({ todosKlicks: 1 }))
+    rerender(seite({ todosRufe: 1 }))
     await zeile()
     expect(screen.queryByTestId('freigabe-flaeche')).toBeNull()
     expect(freigabeCalls()).toEqual([['freigaben:lage', { kennung: 'entwurf-a', lage: 'weg' }], ['freigaben:liste', null]])
     await oeffnen()
   })
 
-  it('steht die Liste schon da, ändert der Klick auf „Todos" nichts', async () => {
-    const { rerender } = render(seite({ todosKlicks: 0 }))
+  it('steht die Liste schon da, ändert ein Aufruf von „Todos" nichts', async () => {
+    const { rerender } = render(seite({ todosRufe: 0 }))
     await zeile()
     calls = []
-    rerender(seite({ todosKlicks: 1 }))
+    rerender(seite({ todosRufe: 1 }))
     await act(() => new Promise<void>((fertig) => setTimeout(fertig, 30)))
     expect(calls).toEqual([])
   })

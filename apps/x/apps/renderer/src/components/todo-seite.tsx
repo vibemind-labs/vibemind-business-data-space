@@ -7,14 +7,14 @@ import { FREIGABEN_ENABLED } from '@/lib/feature-flags'
 
 type TodoProps = Omit<TodoViewProps, 'vorAufgaben'>
 type TodoSeiteProps = TodoProps & {
-  /** Wie oft „Todos“ in der Leiste geklickt wurde. Jeder Klick führt vom Blatt zurück zur Liste. */
-  todosKlicks?: number
+  /** Wie oft „Todos“ aufgerufen wurde, gleich auf welchem Weg. Jeder Aufruf führt vom Blatt zurück zur Liste. */
+  todosRufe?: number
 }
 
-function MitFreigaben({ todosKlicks = 0, ...props }: TodoSeiteProps) {
-  // Das Blatt gilt nur bis zum nächsten Klick auf „Todos“; darum steht dabei, bei welchem Stand es aufging.
-  const [blatt, setBlatt] = useState<{ kennung: string; klicks: number } | null>(null)
-  const kennung = blatt?.klicks === todosKlicks ? blatt.kennung : null
+function MitFreigaben({ todosRufe = 0, ...props }: TodoSeiteProps) {
+  // Das Blatt gilt nur bis zum nächsten Aufruf von „Todos“; darum steht dabei, bei welchem Stand es aufging.
+  const [blatt, setBlatt] = useState<{ kennung: string; rufe: number } | null>(null)
+  const kennung = blatt?.rufe === todosRufe ? blatt.kennung : null
   // Räumt auch auf, wenn Rowboat den ganzen Bereich ausblendet: wer zurückkommt, sieht die Liste.
   useEffect(() => () => setBlatt(null), [])
   return (
@@ -24,7 +24,7 @@ function MitFreigaben({ todosKlicks = 0, ...props }: TodoSeiteProps) {
       <KeepAliveSection visible={kennung === null}>
         <TodoView
           {...props}
-          vorAufgaben={<FreigabenAbschnitt onOeffnen={(k) => setBlatt({ kennung: k, klicks: todosKlicks })} />}
+          vorAufgaben={<FreigabenAbschnitt onOeffnen={(k) => setBlatt({ kennung: k, rufe: todosRufe })} />}
         />
       </KeepAliveSection>
       {kennung !== null && <FreigabeView kennung={kennung} onZurueck={() => setBlatt(null)} />}
@@ -33,6 +33,6 @@ function MitFreigaben({ todosKlicks = 0, ...props }: TodoSeiteProps) {
 }
 
 /** VibeMind: die Todo-Seite, mit dem Schalter der VibeMind-App dazu die Freigaben aus Sales und ihr Blatt. */
-export function TodoSeite({ todosKlicks, ...props }: TodoSeiteProps) {
-  return FREIGABEN_ENABLED ? <MitFreigaben todosKlicks={todosKlicks} {...props} /> : <TodoView {...props} />
+export function TodoSeite({ todosRufe, ...props }: TodoSeiteProps) {
+  return FREIGABEN_ENABLED ? <MitFreigaben todosRufe={todosRufe} {...props} /> : <TodoView {...props} />
 }

@@ -31,3 +31,11 @@ export function seitText(seit: string | null, jetzt: number): string {
   )
   return tage <= 1 ? 'seit gestern' : `seit ${tage} Tagen`
 }
+
+/**
+ * Zählt die Aufrufe von „Todos“ (TodoSeite): jeder führt aus einem offenen Blatt zurück zur Liste. Es zählt das verlangte
+ * Ziel: die abgeschaltete E-Mail-Ansicht landet nur ersatzweise dort und soll das Blatt nicht schließen.
+ */
+export function todosRufZaehlen(rufe: number, verlangt: { type: string }): number {
+  return verlangt.type === 'home' ? rufe + 1 : rufe
+}
