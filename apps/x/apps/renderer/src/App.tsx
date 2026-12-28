@@ -47,6 +47,7 @@ import {
   reloadCleanActiveMarkdownAfterExternalChange,
 } from '@/lib/active-markdown-external-change';
 import { useDebounce } from './hooks/use-debounce';
+import { useSeitenSperre } from './hooks/use-seiten-sperre';
 import { DockSidebar, DOCK_GUTTER_PX, LAST_SPACE_STORAGE_KEY } from '@/components/dock-sidebar';
 import { SidebarContentPanel } from '@/components/sidebar-content';
 import { SuggestedTopicsView } from '@/components/suggested-topics-view';
@@ -105,6 +106,8 @@ import { buildHierarchyGraph, graphFileData, parseVaultMap, vaultMapNodeId, type
 import { buildKonzeptGraph, canCreateWikiTarget, graphHtmlNode, graphNodeLabel, graphResolver, knowledgeHtmlFiles, konzepteEinordnen, namensIndex, notizZiele, wikiDateiPfad } from '@/lib/graph-html'
 import { konzeptGraphAnsicht, konzeptNotizKnoten } from '@/lib/konzept-graph-ansicht'
 import { splitFrontmatter, joinFrontmatter } from '@/lib/frontmatter'
+import { gesperrterErzeuger } from '@/lib/erzeugte-seite'
+import { ErzeugteSeiteHinweis } from '@/components/erzeugte-seite-hinweis'
 import { extractConferenceLink } from '@/lib/calendar-event'
 import { OnboardingModal } from '@/components/onboarding'
 import { ComposioGoogleMigrationModal } from '@/components/composio-google-migration-modal'
@@ -1050,6 +1053,13 @@ function App() {
 
   // Frontmatter state: store raw frontmatter per file path
   const frontmatterByPathRef = useRef<Map<string, string | null>>(new Map())
+  // Seiten der Doku-Schleife (Kopfzeile erzeugt_von) zeigt Rowboat nur an: nicht ändern, nicht speichern,
+  // bis der Mensch die eine Seite freigibt. Sonst schreibt der Editor sie in seiner Schreibweise neu.
+  const {
+    nurAnzeige: seiteNurAnzeige,
+    istFreigegeben: seiteIstFreigegeben,
+    freigeben: seiteFreigeben,
+  } = useSeitenSperre(useCallback((pfad: string) => frontmatterByPathRef.current.get(pfad) ?? null, []))
 
   // Version history state
   const [versionHistoryPath, setVersionHistoryPath] = useState<string | null>(null)
@@ -3012,6 +3022,7 @@ function App() {
   }, [setEditorCacheForPath, setInitialContentForPath])
 
   const handleEditorChange = useCallback((path: string, markdown: string) => {
+    if (seiteNurAnzeige(path)) return
     setEditorCacheForPath(path, markdown)
     const nextSelectedPath = selectedPathRef.current
     if (nextSelectedPath !== path) {
@@ -3023,7 +3034,7 @@ function App() {
     }
     editorContentRef.current = markdown
     setEditorContent(markdown)
-  }, [setEditorCacheForPath])
+  }, [seiteNurAnzeige, setEditorCacheForPath])
 
   const syncGoogleDocDown = useCallback(async (targetPath?: string) => {
     const path = targetPath ?? selectedPathRef.current
@@ -3409,6 +3420,7 @@ function App() {
   useEffect(() => {
     const pathAtStart = editorPathRef.current
     if (!pathAtStart || !pathAtStart.endsWith('.md')) return
+    if (seiteNurAnzeige(pathAtStart)) return
 
     const baseline = initialContentByPathRef.current.get(pathAtStart) ?? initialContentRef.current
     if (debouncedContent === baseline) return
@@ -3524,7 +3536,7 @@ function App() {
       }
     }
     saveFile()
-  }, [debouncedContent, deleteInitialContentForPath, setHistory, setInitialContentForPath])
+  }, [debouncedContent, deleteInitialContentForPath, seiteNurAnzeige, setHistory, setInitialContentForPath])
 
   // Close version history panel when switching files
   useEffect(() => {
@@ -5605,6 +5617,7 @@ function App() {
   const saveTabMarkdown = useCallback(async (paths: string[]) => {
     for (const path of paths) {
       if (!path.endsWith('.md')) continue
+      if (seiteNurAnzeige(path)) continue
       const content = editorContentByPathRef.current.get(path)
       const baseline = initialContentByPathRef.current.get(path)
       if (content === undefined || baseline === undefined || content === baseline) continue
@@ -5613,7 +5626,7 @@ function App() {
       })
       setInitialContentForPath(path, content)
     }
-  }, [setInitialContentForPath])
+  }, [seiteNurAnzeige, setInitialContentForPath])
 
   const switchFileTab = useCallback((path: string) => {
     const request = ++fileTabNavigationRef.current
@@ -7928,6 +7941,8 @@ function App() {
                         const isViewingHistory = viewingHistoricalVersion && versionHistoryPath === notePath
                         const noteFrontmatter = frontmatterByPathRef.current.get(notePath) ?? null
                         const linkedGoogleDoc = parseLinkedGoogleDocFrontmatter(noteFrontmatter)
+                        const erzeuger = isViewingHistory ? null : gesperrterErzeuger(noteFrontmatter)
+                        const nurAnzeige = erzeuger !== null && seiteNurAnzeige(notePath)
                         const noteContent = isViewingHistory
                           ? viewingHistoricalVersion.content
                           : editorContentByPath[notePath]
@@ -7940,6 +7955,13 @@ function App() {
                             className="flex min-h-0 flex-1 flex-col overflow-hidden"
                             data-file-tab-panel={notePath}
                           >
+                            {erzeuger !== null && (
+                              <ErzeugteSeiteHinweis
+                                erzeuger={erzeuger}
+                                freigegeben={seiteIstFreigegeben(notePath)}
+                                onFreigeben={() => seiteFreigeben(notePath)}
+                              />
+                            )}
                             <MarkdownEditor
                               ref={(el) => { markdownEditorRef.current = el }}
                               content={noteContent}
@@ -7970,7 +7992,7 @@ function App() {
                               onHistoryHandlersChange={(handlers) => {
                                 fileHistoryHandlersRef.current = handlers ?? null
                               }}
-                              editable={!isViewingHistory}
+                              editable={!isViewingHistory && !nurAnzeige}
                               googleDoc={linkedGoogleDoc && !isViewingHistory ? {
                                 title: linkedGoogleDoc.title,
                                 isSyncing: googleDocSyncDirection,
