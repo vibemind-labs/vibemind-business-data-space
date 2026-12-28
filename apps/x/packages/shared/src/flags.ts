@@ -12,7 +12,14 @@ export function kalenderEnabled(argv: readonly string[]): boolean {
   return argv.includes(KALENDER_ARG);
 }
 
-/** Was die voice-App über ihr Kalenderblatt meldet (Kanal `kalender:stand`). */
+/** VibeMind: Startargument, mit dem die voice-App die Freigaben aus Sales auf der Todo-Seite einschaltet. */
+export const FREIGABEN_ARG = '--vibemind-freigaben';
+
+export function freigabenEnabled(argv: readonly string[]): boolean {
+  return argv.includes(FREIGABEN_ARG);
+}
+
+/** Was die voice-App über ihre Blätter aus Sales meldet (Kanäle `kalender:stand` und `freigaben:stand`). */
 export const KALENDER_STAENDE = [
   'laedt',
   'da',

@@ -45,6 +45,8 @@ declare global {
       konzeptGast?: boolean;
       /** True only when the VibeMind app passed its calendar start argument (KALENDER_ARG). */
       vibemindKalender?: boolean;
+      /** True only when the VibeMind app passed its approvals start argument (FREIGABEN_ARG). */
+      vibemindFreigaben?: boolean;
     };
   }
 }

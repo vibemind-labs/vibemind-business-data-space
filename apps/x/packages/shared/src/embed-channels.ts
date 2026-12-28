@@ -11,7 +11,8 @@
 // sender   – absenderbezogen (event.sender.send); erreicht die Einbettung ueber ihren eigenen Absender.
 // window   – gehoert zu Rowboats eigenem Fenster (Menue, Quick-Ask, PTT, Deeplinks, Meeting-Popup,
 //            Updater, Browser-Bereich, Video-Popout) und geht nie an die Einbettung.
-//            Auch kalender:stand: den sendet die voice-App selbst an ihre Rowboat-Ansicht, Rowboat nie.
+//            Auch kalender:stand und freigaben:stand: die sendet die voice-App selbst an ihre
+//            Rowboat-Ansicht, Rowboat nie.
 
 export const EMBED_MIRRORED_PUSH = [
   'workspace:didChange', 'runs:events', 'codeRun:events', 'sessions:events', 'turns:events',
@@ -32,6 +33,7 @@ export const EMBED_WINDOW_PUSH = [
   'video:popout-state', 'video:popout-levels', 'video:popout-action', 'screen-pointer:state',
   'browser:didUpdateState', 'browser:httpAuthRequest', 'browser:httpAuthResolved',
   'browser:displayMediaRequest', 'browser:displayMediaResolved', 'kalender:stand',
+  'freigaben:stand',
 ] as const
 
 /** Aufrufe, die ein eigenes Rowboat-Fenster brauchen und eingebettet `embed_unsupported` liefern. */

@@ -916,6 +916,15 @@ export function setupIpcHandlers() {
     'kalender:aktion': async () => {
       return { ok: false };
     },
+    'freigaben:liste': async () => {
+      return { stand: 'kein-zugang', eintraege: [], gesamt: 0, unvollstaendig: false };
+    },
+    'freigaben:lage': async () => {
+      return { ok: false };
+    },
+    'freigaben:aktion': async () => {
+      return { ok: false };
+    },
     'app:consumePendingDeepLink': async () => {
       return { url: consumePendingDeepLink() };
     },

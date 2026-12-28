@@ -76,6 +76,8 @@ contextBridge.exposeInMainWorld('featureFlags', {
   konzeptGast: process.argv.includes(konzept.KONZEPT_GAST_ARG),
   // Kalender aus Sales: nur die VibeMind-App gibt dieses Argument mit. Ohne es gibt es den Eintrag nicht.
   vibemindKalender: flags.kalenderEnabled(process.argv),
+  // Freigaben aus Sales auf der Todo-Seite: ebenso nur mit dem Argument der VibeMind-App.
+  vibemindFreigaben: flags.freigabenEnabled(process.argv),
 });
 
 contextBridge.exposeInMainWorld('electronUtils', {

@@ -189,6 +189,16 @@ const AnsichtLageFelder = {
   flaeche: AnsichtFlaecheSchema.optional(),
 };
 
+/** Eine Freigabe, die in Sales wartet. Kein Ziel und kein Nachrichtentext: beides behält die voice-App. */
+const FreigabeEintragSchema = z.object({
+  kennung: z.string(),
+  art: z.string(),
+  titel: z.string(),
+  seit: z.string().nullable(),
+  gescheitert: z.boolean(),
+});
+export type FreigabeEintrag = z.infer<typeof FreigabeEintragSchema>;
+
 export const ipcSchemas = {
   'app:getVersions': {
     req: z.null(),
@@ -1292,6 +1302,30 @@ export const ipcSchemas = {
   },
   // Die voice-App meldet, wie es um das Kalenderblatt steht.
   'kalender:stand': {
+    req: z.object({ stand: z.enum(KALENDER_STAENDE) }),
+    res: z.null(),
+  },
+  // VibeMind: was in Sales auf Freigabe wartet. Alle vier Kanäle beantwortet oder sendet die voice-App selbst; der
+  // Rowboat-Kern bekommt die Einträge nie. Entschieden wird im Blatt aus Sales, das die App wie den Kalender einpasst.
+  'freigaben:liste': {
+    req: z.null(),
+    res: z.object({
+      stand: z.enum(KALENDER_STAENDE),
+      eintraege: z.array(FreigabeEintragSchema),
+      gesamt: z.number(),
+      unvollstaendig: z.boolean(),
+    }),
+  },
+  // Rowboat nennt nur die Kennung; die App schlägt das Ziel in ihrer zuletzt geholten Liste nach (unbekannt: ok false).
+  'freigaben:lage': {
+    req: z.object({ kennung: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/), ...AnsichtLageFelder }),
+    res: z.object({ ok: z.boolean() }),
+  },
+  'freigaben:aktion': {
+    req: z.object({ aktion: z.enum(['in-sales', 'erneut']) }),
+    res: z.object({ ok: z.boolean() }),
+  },
+  'freigaben:stand': {
     req: z.object({ stand: z.enum(KALENDER_STAENDE) }),
     res: z.null(),
   },
