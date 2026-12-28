@@ -6,7 +6,14 @@
  * erzeugten Seite sieht das für das Programm wie eine Änderung von Hand
  * aus, und es fasst die Seite danach nicht mehr an. Deshalb zeigt Rowboat
  * solche Seiten nur an, bis der Mensch sie ausdrücklich freigibt.
+ *
+ * Die Zeile tragen auch Notizen anderer Programme (etwa die Firmen-Notizen
+ * aus den Geschäftsdaten). Die bleiben, wie sie sind: gesperrt wird nur,
+ * was in SPERR_ERZEUGER steht.
  */
+
+/** Programme, deren Seiten Rowboat nur anzeigt: die beiden Schreiber der Doku-Schleife. */
+export const SPERR_ERZEUGER: readonly string[] = ['doku-loop', 'selbstbild']
 
 const ZEILE = /^erzeugt_von:[ \t]*(.*?)[ \t]*$/
 
@@ -22,7 +29,13 @@ export function erzeugtVon(frontmatter: string | null): string | null {
   return null
 }
 
+/** Der Erzeuger, wenn Rowboat seine Seiten nur anzeigt – sonst null. */
+export function gesperrterErzeuger(frontmatter: string | null): string | null {
+  const wer = erzeugtVon(frontmatter)
+  return wer !== null && SPERR_ERZEUGER.includes(wer) ? wer : null
+}
+
 /** Ob Rowboat die Seite nur anzeigt, also weder ändern lässt noch speichert. */
 export function istNurAnzeige(frontmatter: string | null, freigegeben: boolean): boolean {
-  return !freigegeben && erzeugtVon(frontmatter) !== null
+  return !freigegeben && gesperrterErzeuger(frontmatter) !== null
 }

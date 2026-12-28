@@ -7,6 +7,7 @@ const koepfe: Record<string, string | null> = {
   'knowledge/Doku/A.md': ERZEUGT,
   'knowledge/Doku/B.md': ERZEUGT,
   'knowledge/Notiz.md': null,
+  'knowledge/companys/X.md': '---\nerzeugt_von: rowboat-geschaeftsdaten\n---',
 }
 const kopfVon = (pfad: string) => koepfe[pfad] ?? null
 
@@ -15,6 +16,7 @@ describe('useSeitenSperre', () => {
     const { result } = renderHook(() => useSeitenSperre(kopfVon))
     expect(result.current.nurAnzeige('knowledge/Doku/A.md')).toBe(true)
     expect(result.current.nurAnzeige('knowledge/Notiz.md')).toBe(false)
+    expect(result.current.nurAnzeige('knowledge/companys/X.md')).toBe(false)
     expect(result.current.istFreigegeben('knowledge/Doku/A.md')).toBe(false)
   })
 

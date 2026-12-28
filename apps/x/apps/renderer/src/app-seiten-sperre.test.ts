@@ -34,6 +34,7 @@ describe('Sperre für erzeugte Seiten in App.tsx', () => {
   })
 
   it('macht den Editor einer gesperrten Seite unveränderbar und zeigt den Hinweis', () => {
+    expect(text).toContain('const erzeuger = isViewingHistory ? null : gesperrterErzeuger(noteFrontmatter)')
     expect(text).toContain('const nurAnzeige = erzeuger !== null && seiteNurAnzeige(notePath)')
     expect(text).toContain('editable={!isViewingHistory && !nurAnzeige}')
     expect(text).toContain('<ErzeugteSeiteHinweis')

@@ -106,7 +106,7 @@ import { buildHierarchyGraph, graphFileData, parseVaultMap, vaultMapNodeId, type
 import { buildKonzeptGraph, canCreateWikiTarget, graphHtmlNode, graphNodeLabel, graphResolver, knowledgeHtmlFiles, konzepteEinordnen, namensIndex, notizZiele, wikiDateiPfad } from '@/lib/graph-html'
 import { konzeptGraphAnsicht, konzeptNotizKnoten } from '@/lib/konzept-graph-ansicht'
 import { splitFrontmatter, joinFrontmatter } from '@/lib/frontmatter'
-import { erzeugtVon } from '@/lib/erzeugte-seite'
+import { gesperrterErzeuger } from '@/lib/erzeugte-seite'
 import { ErzeugteSeiteHinweis } from '@/components/erzeugte-seite-hinweis'
 import { extractConferenceLink } from '@/lib/calendar-event'
 import { OnboardingModal } from '@/components/onboarding'
@@ -1053,7 +1053,7 @@ function App() {
 
   // Frontmatter state: store raw frontmatter per file path
   const frontmatterByPathRef = useRef<Map<string, string | null>>(new Map())
-  // Erzeugte Seiten (Kopfzeile erzeugt_von) zeigt Rowboat nur an: nicht ändern, nicht speichern,
+  // Seiten der Doku-Schleife (Kopfzeile erzeugt_von) zeigt Rowboat nur an: nicht ändern, nicht speichern,
   // bis der Mensch die eine Seite freigibt. Sonst schreibt der Editor sie in seiner Schreibweise neu.
   const {
     nurAnzeige: seiteNurAnzeige,
@@ -7941,7 +7941,7 @@ function App() {
                         const isViewingHistory = viewingHistoricalVersion && versionHistoryPath === notePath
                         const noteFrontmatter = frontmatterByPathRef.current.get(notePath) ?? null
                         const linkedGoogleDoc = parseLinkedGoogleDocFrontmatter(noteFrontmatter)
-                        const erzeuger = isViewingHistory ? null : erzeugtVon(noteFrontmatter)
+                        const erzeuger = isViewingHistory ? null : gesperrterErzeuger(noteFrontmatter)
                         const nurAnzeige = erzeuger !== null && seiteNurAnzeige(notePath)
                         const noteContent = isViewingHistory
                           ? viewingHistoricalVersion.content

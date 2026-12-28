@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { erzeugtVon, istNurAnzeige } from './erzeugte-seite'
+import { erzeugtVon, gesperrterErzeuger, istNurAnzeige } from './erzeugte-seite'
 
 const kopf = (...zeilen: string[]) => ['---', ...zeilen, '---'].join('\n')
 
@@ -36,6 +36,19 @@ describe('erzeugtVon', () => {
   })
 })
 
+describe('gesperrterErzeuger', () => {
+  it('nennt die beiden Erzeuger der Doku-Schleife', () => {
+    expect(gesperrterErzeuger(kopf('erzeugt_von: selbstbild'))).toBe('selbstbild')
+    expect(gesperrterErzeuger(kopf('erzeugt_von: doku-loop'))).toBe('doku-loop')
+  })
+
+  it('lässt Seiten anderer Programme in Ruhe, auch wenn sie die Zeile tragen', () => {
+    expect(gesperrterErzeuger(kopf('erzeugt_von: rowboat-geschaeftsdaten'))).toBeNull()
+    expect(gesperrterErzeuger(kopf('erzeugt_von: rowboat-assistant'))).toBeNull()
+    expect(gesperrterErzeuger(null)).toBeNull()
+  })
+})
+
 describe('istNurAnzeige', () => {
   const erzeugt = kopf('erzeugt_von: selbstbild')
 
@@ -45,6 +58,10 @@ describe('istNurAnzeige', () => {
 
   it('sperrt sie nicht mehr, wenn der Mensch sie freigegeben hat', () => {
     expect(istNurAnzeige(erzeugt, true)).toBe(false)
+  })
+
+  it('sperrt keine Seite eines anderen Programms', () => {
+    expect(istNurAnzeige(kopf('erzeugt_von: rowboat-geschaeftsdaten'), false)).toBe(false)
   })
 
   it('sperrt nie eine Seite von Hand', () => {
