@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { lesefassung, linkText, type LeseKnoten } from '@/lib/konzept-lesefassung'
-import { KonzeptLesefassung, ZEICHNEN_HINWEIS } from './konzept-lesefassung'
+import { KonzeptLesefassung, NOTIZ_FEHLT, ZEICHNEN_HINWEIS } from './konzept-lesefassung'
 
 declare global {
   interface Window {
@@ -134,7 +134,7 @@ describe('KonzeptLesefassung (gezeichnet)', () => {
     expect(window.__lesefassungLauf).toBeUndefined()
     expect(window.location.href).toBe(vorher)
     expect(document.querySelector('base, meta[http-equiv]')).toBeNull()
-    for (const sel of ['a', 'img', 'iframe', 'script', 'style', 'svg', 'form', 'input', 'button', 'object', 'template', 'link']) {
+    for (const sel of ['a', 'img', 'iframe', 'script', 'style', 'svg', 'form', 'input', 'object', 'template', 'link']) {
       expect(container.querySelector(sel), sel).toBeNull()
     }
     for (const el of Array.from(container.querySelectorAll('*'))) {
@@ -144,8 +144,8 @@ describe('KonzeptLesefassung (gezeichnet)', () => {
       }
     }
     expect(screen.getByText(/Lesefassung/)).toBeInTheDocument()
-    // Bezüge aus dem Datenblock erscheinen als Text
-    expect(screen.getByText('[[Marke/Marke]]')).toBeInTheDocument()
+    // Kein Knopf aus der Datei; der einzige ist der eigene für den Bezug aus dem Datenblock
+    expect(Array.from(container.querySelectorAll('button')).map((b) => b.textContent)).toEqual(['[[Marke/Marke]]'])
   })
 
   it('zeigt den Datenblock eines Videokonzepts als Text', () => {
@@ -201,6 +201,56 @@ describe('Lesefassung: Steuerung des Videokonzepts', () => {
     render(<KonzeptLesefassung html={seite({ steuerung: { ...steuerung, ton: 'lustig', humor: { a: 1 } } })} />)
     expect(screen.getByText('lustig', { exact: false })).toBeInTheDocument()
     expect(screen.getByText('fehlt', { exact: false })).toBeInTheDocument()
+  })
+})
+
+describe('Lesefassung: Bezüge öffnen die Notiz', () => {
+  const seite = (bezuege: string[]) => `<script type="application/json" id="rowboat-konzept">${JSON.stringify({ art: 'konzept', bezuege })}</script>`
+  const geoeffnet: unknown[] = []
+  const merke = (e: Event) => geoeffnet.push((e as CustomEvent).detail)
+  beforeEach(() => {
+    geoeffnet.length = 0
+    window.addEventListener('rowboat:open-note', merke)
+  })
+  afterEach(() => {
+    window.removeEventListener('rowboat:open-note', merke)
+    delete (window as unknown as { ipc?: unknown }).ipc
+  })
+  const mitDateien = (...pfade: string[]) =>
+    setzeAlles(async (channel, args) => (channel === 'workspace:exists' ? { exists: pfade.includes((args as { path: string }).path) } : {}))
+
+  it('ein Klick öffnet die Notiz, auch mit Anzeigenamen', async () => {
+    mitDateien('knowledge/Marke/Marke.md')
+    render(<KonzeptLesefassung html={seite(['[[Marke/Marke|Unsere Marke]]'])} />)
+    fireEvent.click(screen.getByRole('button', { name: '[[Marke/Marke|Unsere Marke]]' }))
+    await waitFor(() => expect(geoeffnet).toEqual([{ path: 'knowledge/Marke/Marke.md' }]))
+  })
+
+  it('ohne Notiz dieses Namens öffnet er das Konzept am selben Ort', async () => {
+    mitDateien('knowledge/Konzepte/Birne.html')
+    render(<KonzeptLesefassung html={seite(['[[Konzepte/Birne]]'])} />)
+    fireEvent.click(screen.getByRole('button', { name: '[[Konzepte/Birne]]' }))
+    await waitFor(() => expect(geoeffnet).toEqual([{ path: 'knowledge/Konzepte/Birne.html' }]))
+  })
+
+  it('gibt es die Datei nicht, steht das da; nichts wird angelegt', async () => {
+    const kanaele: string[] = []
+    setzeAlles(async (channel) => {
+      kanaele.push(channel)
+      return { exists: false }
+    })
+    render(<KonzeptLesefassung html={seite(['[[Marke/Weg]]'])} />)
+    fireEvent.click(screen.getByRole('button', { name: '[[Marke/Weg]]' }))
+    expect(await screen.findByText(NOTIZ_FEHLT)).toBeInTheDocument()
+    expect(geoeffnet).toEqual([])
+    expect(new Set(kanaele)).toEqual(new Set(['workspace:exists']))
+  })
+
+  it('kein gültiger Verweis bleibt Text', () => {
+    mitDateien()
+    render(<KonzeptLesefassung html={seite(['[[../geheim]]', '[[Kanal/Post.html]]', '[[https://fremd.example]]'])} />)
+    expect(screen.queryAllByRole('button')).toEqual([])
+    expect(screen.getByText('[[../geheim]]')).toBeInTheDocument()
   })
 })
 
