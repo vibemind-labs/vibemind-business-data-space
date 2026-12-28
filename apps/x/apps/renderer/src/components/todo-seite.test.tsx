@@ -22,7 +22,7 @@ import { TooltipProvider } from './ui/tooltip'
 const FLAECHE = { x: 272, y: 120, width: 900, height: 600 }
 const EINTRAG = { kennung: 'entwurf-a', art: 'WhatsApp', titel: 'Probe', seit: null, gescheitert: false }
 let calls: Array<[string, unknown]> = []
-let hoerer: Record<string, (e: { stand: string }) => void> = {}
+let standHoerer = new Set<(e: { stand: string }) => void>()
 let eintraege = [EINTRAG]
 let lageAntwort: () => Promise<unknown> = async () => ({ ok: true })
 
@@ -43,7 +43,7 @@ const invoke = async (kanal: string, a: unknown) => {
 beforeEach(() => {
   schalter.an = true
   calls = []
-  hoerer = {}
+  standHoerer = new Set()
   eintraege = [EINTRAG]
   lageAntwort = async () => ({ ok: true })
   localStorage.clear()
@@ -55,8 +55,8 @@ beforeEach(() => {
     ipc: {
       invoke,
       on: (kanal: string, fn: (e: { stand: string }) => void) => {
-        hoerer[kanal] = fn
-        return () => { delete hoerer[kanal] }
+        if (kanal === 'freigaben:stand') standHoerer.add(fn)
+        return () => { standHoerer.delete(fn) }
       },
       send: () => {},
     },
@@ -69,7 +69,7 @@ afterEach(() => {
 })
 
 const onFocusComposer = vi.fn()
-const seite = (mehr: { composer?: ReactNode } = {}) => (
+const seite = (mehr: { composer?: ReactNode; todosKlicks?: number } = {}) => (
   <TooltipProvider>
     <TodoSeite onOpenNote={vi.fn()} onOpenInChat={vi.fn()} onFocusComposer={onFocusComposer} composeTarget={{ kind: 'todo' }} {...mehr} />
   </TooltipProvider>
@@ -77,7 +77,7 @@ const seite = (mehr: { composer?: ReactNode } = {}) => (
 const zeile = () => screen.findByRole('button', { name: /WhatsApp · Probe/ })
 const oeffnen = async () => { fireEvent.click(await zeile()); await screen.findByTestId('freigabe-flaeche') }
 const freigabeCalls = () => calls.filter(([c]) => c.startsWith('freigaben:'))
-const melde = (stand: string) => act(() => hoerer['freigaben:stand']?.({ stand }))
+const melde = (stand: string) => act(() => standHoerer.forEach((fn) => fn({ stand })))
 
 describe('TodoSeite', () => {
   it('ohne Schalter ist sie die Todo-Seite wie bisher und fragt nichts', async () => {
@@ -113,6 +113,9 @@ describe('TodoSeite', () => {
   it('zurück: erst „weg", dann die frisch geholte Liste, ohne das Erledigte', async () => {
     render(seite())
     await oeffnen()
+    // Immer hört nur einer zu: das Blatt, solange es offen ist, sonst die Liste.
+    const [blattHoerer, ...weitere] = standHoerer
+    expect(weitere).toEqual([])
     calls = []
     eintraege = [{ ...EINTRAG, kennung: 'entwurf-b', titel: 'Zweite' }]
     fireEvent.click(screen.getByRole('button', { name: '‹ Todos' }))
@@ -122,7 +125,8 @@ describe('TodoSeite', () => {
     await act(() => new Promise<void>((fertig) => setTimeout(fertig, 60)))
     expect(freigabeCalls()).toEqual([['freigaben:lage', { kennung: 'entwurf-a', lage: 'weg' }], ['freigaben:liste', null]])
     expect(screen.getByRole('heading', { name: 'Todos' })).toBeTruthy()
-    expect(hoerer['freigaben:stand']).toBeUndefined()
+    expect(standHoerer.size).toBe(1)
+    expect(standHoerer.has(blattHoerer)).toBe(false)
   })
 
   it('kennt die App die Freigabe nicht mehr, steht das da und nicht „nicht erreichbar"', async () => {
@@ -164,7 +168,7 @@ describe('TodoSeite', () => {
     expect((screen.getByPlaceholderText('Eingabe') as HTMLTextAreaElement).value).toBe('halb getippt')
   })
 
-  it('wechselt Rowboat den Bereich, meldet das Blatt „weg", und beim Zurückkommen liegt es wieder da', async () => {
+  it('wechselt Rowboat den Bereich, schließt das Blatt, und beim Zurückkommen steht die Liste da', async () => {
     const bereich = (vorn: boolean) => <KeepAliveSection visible={vorn}>{seite()}</KeepAliveSection>
     const { rerender } = render(bereich(true))
     await oeffnen()
@@ -172,6 +176,30 @@ describe('TodoSeite', () => {
     await waitFor(() => expect(freigabeCalls().at(-1)).toEqual(['freigaben:lage', { kennung: 'entwurf-a', lage: 'weg' }]))
     calls = []
     rerender(bereich(true))
-    await waitFor(() => expect(freigabeCalls()).toEqual([['freigaben:lage', { kennung: 'entwurf-a', lage: 'sichtbar', flaeche: FLAECHE }]]))
+    await zeile()
+    expect(screen.queryByTestId('freigabe-flaeche')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Todos' })).toBeTruthy()
+    // Das Blatt blitzt auch nicht kurz auf.
+    expect(freigabeCalls()).toEqual([['freigaben:liste', null]])
+  })
+
+  it('ein Klick auf „Todos" in der Leiste führt vom Blatt zur Liste; danach öffnet eine Zeile wieder', async () => {
+    const { rerender } = render(seite({ todosKlicks: 0 }))
+    await oeffnen()
+    calls = []
+    rerender(seite({ todosKlicks: 1 }))
+    await zeile()
+    expect(screen.queryByTestId('freigabe-flaeche')).toBeNull()
+    expect(freigabeCalls()).toEqual([['freigaben:lage', { kennung: 'entwurf-a', lage: 'weg' }], ['freigaben:liste', null]])
+    await oeffnen()
+  })
+
+  it('steht die Liste schon da, ändert der Klick auf „Todos" nichts', async () => {
+    const { rerender } = render(seite({ todosKlicks: 0 }))
+    await zeile()
+    calls = []
+    rerender(seite({ todosKlicks: 1 }))
+    await act(() => new Promise<void>((fertig) => setTimeout(fertig, 30)))
+    expect(calls).toEqual([])
   })
 })

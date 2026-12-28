@@ -5007,6 +5007,8 @@ function App() {
   // the chip + tint, cleared on send/Escape/✕.
   const [homeComposeTarget, setHomeComposeTarget] = useState<HomeComposeTarget | null>(null)
   const [homeComposerFocusSignal, setHomeComposerFocusSignal] = useState(0)
+  // VibeMind: „Todos“ in der Leiste führt auch aus einer offenen Freigabe zurück zur Liste (TodoSeite).
+  const [todosKlicks, setTodosKlicks] = useState(0)
   const [homeComposerPreset, setHomeComposerPreset] = useState<string | undefined>(undefined)
   // Code dispatch from Home (the Helm): an optional repo lane for the to-do
   // being composed. Picking a lane makes the item a real code session
@@ -7384,7 +7386,10 @@ function App() {
     },
     onOpenChatHistory: () => void navigateToView({ type: 'chat-history' }),
     onOpenEmail: (threadId?: string) => openEmailView(threadId),
-    onOpenHome: () => void navigateToView({ type: 'home' }),
+    onOpenHome: () => {
+      setTodosKlicks((n) => n + 1)
+      void navigateToView({ type: 'home' })
+    },
     onNewChat: handleNewChatTab,
     onStartTour: () => setTourActive(true),
     meetingRecordingState: meetingTranscription.state,
@@ -7558,6 +7563,7 @@ function App() {
                 <KeepAliveSection visible={activeMiddle === 'home'}>
                 <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                     <TodoSeite
+                      todosKlicks={todosKlicks}
                       composer={
                         <div className="flex flex-col gap-1.5">
                           {homeComposeTarget?.kind === 'todo' && homeCodeProjects.length > 0 && (
