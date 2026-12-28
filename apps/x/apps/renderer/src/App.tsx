@@ -66,7 +66,7 @@ import { KnowledgeView, type KnowledgeViewMode } from '@/components/knowledge-vi
 import { GoogleDocPickerDialog } from '@/components/google-doc-picker-dialog';
 import { NewPresentationDialog } from '@/components/new-presentation-dialog';
 import { ChatHistoryView } from '@/components/chat-history-view';
-import { TodoView } from '@/components/todo-view';
+import { TodoSeite } from '@/components/todo-seite';
 import { MeetingsView } from '@/components/meetings-view';
 import { KalenderView } from '@/components/kalender-view';
 import { CodeView, type ActiveCodeSession } from '@/components/code/code-view';
@@ -7557,7 +7557,7 @@ function App() {
               {sectionMounted('home') && (
                 <KeepAliveSection visible={activeMiddle === 'home'}>
                 <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                    <TodoView
+                    <TodoSeite
                       composer={
                         <div className="flex flex-col gap-1.5">
                           {homeComposeTarget?.kind === 'todo' && homeCodeProjects.length > 0 && (

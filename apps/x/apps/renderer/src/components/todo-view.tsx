@@ -15,7 +15,7 @@ import { mitProdukt } from '@/lib/vibemind-hook'
 // it; the agent's receipt lands under the item when the run finishes.
 // ---------------------------------------------------------------------------
 
-type TodoViewProps = {
+export type TodoViewProps = {
   onOpenNote: (path: string) => void
   /** Bind the chat dock to an item's session — the full thread view. */
   onOpenInChat: (sessionId: string) => void
@@ -40,6 +40,8 @@ type TodoViewProps = {
    * unattended work; without this, the operator channel's own turns pop a
    * strip in and out on every utterance, bouncing the whole page. */
   attendedSessionId?: string | null
+  /** VibeMind: a block above the "Tasks" list (the approvals waiting in Sales). */
+  vorAufgaben?: React.ReactNode
 }
 
 type ComposeTarget =
@@ -950,7 +952,7 @@ function ArchivedSection({ entries, onRestore, onDelete, onOpenNote }: {
   )
 }
 
-export function TodoView({ onOpenNote, onOpenInChat, onFocusComposer, composer, onComposeTodo, composeTarget, getRunModel, onOpenCodeSession, attendedSessionId }: TodoViewProps) {
+export function TodoView({ onOpenNote, onOpenInChat, onFocusComposer, composer, onComposeTodo, composeTarget, getRunModel, onOpenCodeSession, attendedSessionId, vorAufgaben }: TodoViewProps) {
   const [blocks, setBlocks] = useState<TodoBlock[] | null>(null)
   const [running, setRunning] = useState<Set<string>>(new Set())
   // Live runs suspended on a permission prompt (manual mode): key → message.
@@ -1502,6 +1504,8 @@ export function TodoView({ onOpenNote, onOpenInChat, onFocusComposer, composer, 
               )}
             </div>
           </div>
+
+          {vorAufgaben}
 
           {/* The list */}
           <div className={`transition-opacity duration-200 ${spotSession ? 'opacity-60' : ''}`}>
