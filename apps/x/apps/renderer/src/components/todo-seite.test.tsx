@@ -106,6 +106,8 @@ describe('TodoSeite', () => {
     fireEvent.click(screen.getByRole('button', { name: 'In Sales öffnen' }))
     expect(freigabeCalls().at(-1)).toEqual(['freigaben:aktion', { aktion: 'in-sales' }])
     melde('nicht-erreichbar')
+    expect(screen.getByRole('status').textContent)
+      .toBe('Sales ist nicht erreichbar. Hast du gerade etwas entschieden? Dann sieh unter „Todos“ nach, ob es noch wartet, bevor du es noch einmal tust.')
     fireEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }))
     expect(freigabeCalls().at(-1)).toEqual(['freigaben:aktion', { aktion: 'erneut' }])
   })

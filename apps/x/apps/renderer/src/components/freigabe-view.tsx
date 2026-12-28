@@ -2,6 +2,13 @@ import { useMemo } from 'react'
 import { SalesBlatt, type BlattAnschluss } from '@/components/sales-blatt'
 import { FREIGABEN_TEXT } from '@/lib/freigaben'
 
+/** Im Blatt kann der Abbruch mitten in eine Entscheidung fallen; ob sie ankam, weiß nur die Liste. */
+const BLATT_TEXT = {
+  ...FREIGABEN_TEXT,
+  'nicht-erreichbar':
+    'Sales ist nicht erreichbar. Hast du gerade etwas entschieden? Dann sieh unter „Todos“ nach, ob es noch wartet, bevor du es noch einmal tust.',
+}
+
 const NICHT_MEHR_DA = 'Diese Freigabe ist hier nicht mehr abrufbar. Unter „Todos“ steht die aktuelle Liste.'
 
 const anschlussFuer = (kennung: string): BlattAnschluss => ({
@@ -16,7 +23,7 @@ export function FreigabeView({ kennung, onZurueck }: { kennung: string; onZuruec
   return (
     <SalesBlatt
       anschluss={anschluss}
-      texte={FREIGABEN_TEXT}
+      texte={BLATT_TEXT}
       abgelehnt={NICHT_MEHR_DA}
       kopf={
         <button
