@@ -138,6 +138,29 @@ describe('TodoSeite', () => {
     expect(screen.queryByRole('button', { name: 'Erneut versuchen' })).toBeNull()
   })
 
+  it('Markenwechsel bei offenem Blatt: der Satz dazu bleibt stehen, auch wenn die App weitere Lagen ablehnt', async () => {
+    render(seite())
+    await oeffnen()
+    melde('da')
+    lageAntwort = async () => ({ ok: false })
+    melde('laedt')
+    melde('andere-marke')
+    const satz = 'Diese Freigabe gehört zu einer anderen Marke. Unter „Todos“ steht die aktuelle Liste.'
+    expect(screen.getByRole('status').textContent).toBe(satz)
+    expect(screen.queryByRole('button', { name: 'Erneut versuchen' })).toBeNull()
+    // Etwas legt sich darüber: neue Lage, die App kennt die Freigabe nicht mehr.
+    calls = []
+    const dialog = document.createElement('div')
+    dialog.dataset.slot = 'dialog-content'
+    dialog.dataset.state = 'open'
+    dialog.getBoundingClientRect = () => new DOMRect(400, 200, 300, 200)
+    document.body.append(dialog)
+    await waitFor(() => expect(freigabeCalls()).toEqual([['freigaben:lage', { kennung: 'entwurf-a', lage: 'verdeckt' }]]))
+    await act(() => new Promise<void>((fertig) => setTimeout(fertig, 0)))
+    dialog.remove()
+    expect(screen.getByRole('status').textContent).toBe(satz)
+  })
+
   it('solange das Blatt offen ist, holt die Liste nichts und die Tastenkürzel der Todo-Seite ruhen', async () => {
     render(seite())
     await zeile()

@@ -16,7 +16,10 @@ interface SalesBlattProps {
   anschluss: BlattAnschluss
   /** Der Satz in der Fläche je Meldung der voice-App; `null` = das Blatt liegt darüber, kein Hinweis. */
   texte: Record<flags.KalenderStand, string | null>
-  /** Satz, wenn die App dieses Blatt nicht öffnet (ok false). Ohne ihn gilt das als „nicht erreichbar“. */
+  /**
+   * Satz, wenn die App dieses Blatt nicht öffnet (ok false); ein schon gemeldetes Hindernis sagt mehr und bleibt stehen.
+   * Ohne ihn gilt die Ablehnung als „nicht erreichbar“.
+   */
   abgelehnt?: string
   /** Links in der Kopfzeile, neben „In Sales öffnen“. */
   kopf: ReactNode
@@ -30,7 +33,7 @@ interface SalesBlattProps {
 export function SalesBlatt({ anschluss, texte, abgelehnt, kopf, testId }: SalesBlattProps) {
   const [stand, setStand] = useState<flags.KalenderStand | 'abgelehnt'>('laedt')
   const flaecheRef = useRef<HTMLDivElement | null>(null)
-  const beiAblehnung = abgelehnt === undefined ? 'nicht-erreichbar' : 'abgelehnt'
+  const eigenerSatz = abgelehnt !== undefined
 
   useEffect(() => {
     const flaeche = flaecheRef.current
@@ -42,7 +45,9 @@ export function SalesBlatt({ anschluss, texte, abgelehnt, kopf, testId }: SalesB
       anschluss
         .lageMelden(lage)
         .then((r) => {
-          if (!r.ok && !vorbei) setStand(beiAblehnung)
+          if (r.ok || vorbei) return
+          if (!eigenerSatz) setStand('nicht-erreichbar')
+          else setStand((bisher) => (bisher === 'laedt' || bisher === 'da' ? 'abgelehnt' : bisher))
         })
         .catch(() => {
           if (!vorbei) setStand('nicht-erreichbar')
@@ -55,7 +60,7 @@ export function SalesBlatt({ anschluss, texte, abgelehnt, kopf, testId }: SalesB
       anschluss.lageMelden({ lage: 'weg' }).catch(() => {})
       abmelden()
     }
-  }, [anschluss, beiAblehnung])
+  }, [anschluss, eigenerSatz])
 
   // Eine App ohne diesen Kanal lehnt ab; den Satz dazu zeigt dann schon die Antwort auf die Lage.
   const melden = (aktion: Aktion) => {

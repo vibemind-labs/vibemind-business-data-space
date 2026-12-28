@@ -1,10 +1,13 @@
 import type { flags } from '@x/shared'
 
-/** Der Satz je Meldung der voice-App, in der Liste und an der Stelle des Blattes; `null` = kein Hinweis. */
+/**
+ * Der Satz je Meldung der voice-App, in der Liste und an der Stelle des Blattes; `null` = kein Hinweis.
+ * `andere-marke` zeigt nur das Blatt (die Marke wechselte, während es offen war); die Liste fehlt dann ganz.
+ */
 export const FREIGABEN_TEXT = {
   laedt: 'Freigaben werden geladen …',
   da: null,
-  'andere-marke': 'Für diese Marke gibt es keine Freigaben in Sales',
+  'andere-marke': 'Diese Freigabe gehört zu einer anderen Marke. Unter „Todos“ steht die aktuelle Liste.',
   'kein-zugang': 'Kein Zugang zu Sales',
   anmelden: 'Bitte in Sales anmelden',
   'nicht-erreichbar': 'Sales ist nicht erreichbar',
