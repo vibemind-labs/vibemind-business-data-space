@@ -75,6 +75,53 @@ describe('FreigabenAbschnitt', () => {
     expect(screen.getByText('und noch 7 weitere in Sales')).toBeTruthy()
   })
 
+  describe('viele Einträge', () => {
+    const viele = (n: number, gescheitert: number[] = []) =>
+      Array.from({ length: n }, (_, i) => eintrag(`e${i + 1}`, { gescheitert: gescheitert.includes(i + 1) }))
+    const zeilen = () => screen.getAllByRole('button', { name: /Probe/ }).length
+    const knopf = () => screen.getByRole('button', { name: /zeigen/ })
+
+    it('zeigt zuerst fünf Zeilen; der Knopf klappt den Rest auf und wieder zu', async () => {
+      await zeige(liste(viele(50), { gesamt: 112 }))
+      expect(screen.getByText('Wartet auf deine Freigabe (112)')).toBeTruthy()
+      expect(zeilen()).toBe(5)
+      expect(knopf().textContent).toBe('45 weitere zeigen')
+      expect(knopf().getAttribute('aria-expanded')).toBe('false')
+      expect(screen.queryByText(/weitere in Sales/)).toBeNull()
+      fireEvent.click(knopf())
+      expect(zeilen()).toBe(50)
+      expect(knopf().textContent).toBe('Weniger zeigen')
+      expect(knopf().getAttribute('aria-expanded')).toBe('true')
+      expect(screen.getByText('und noch 62 weitere in Sales')).toBeTruthy()
+      expect(screen.getByText('Wartet auf deine Freigabe (112)')).toBeTruthy()
+      fireEvent.click(knopf())
+      expect(zeilen()).toBe(5)
+    })
+
+    it('nennt im Knopf, wie viele der verdeckten gescheitert sind', async () => {
+      await zeige(liste(viele(50, [2, 6, 50])))
+      expect(knopf().textContent).toBe('45 weitere zeigen, 2 gescheitert')
+    })
+
+    it('bis sechs Einträge stehen alle da, ohne Knopf; ab sieben kommt er', async () => {
+      const { unmount } = await zeige(liste(viele(6)))
+      expect(zeilen()).toBe(6)
+      expect(screen.queryByRole('button', { name: /zeigen/ })).toBeNull()
+      unmount()
+      await zeige(liste(viele(7)))
+      expect(zeilen()).toBe(5)
+      expect(knopf().textContent).toBe('2 weitere zeigen')
+    })
+
+    it('bleibt aufgeklappt, wenn die Liste neu geholt wird', async () => {
+      await zeige(liste(viele(8)))
+      fireEvent.click(knopf())
+      antwort = async () => liste(viele(9))
+      await ruhe(60_000)
+      expect(zeilen()).toBe(9)
+    })
+  })
+
   it('sagt, wenn die Liste unvollständig ist, auch wenn sie leer ist', async () => {
     const { unmount } = await zeige(liste([eintrag('a')], { unvollstaendig: true }))
     expect(screen.getByRole('status').textContent).toBe('Die Liste ist gerade nicht vollständig.')

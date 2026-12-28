@@ -131,6 +131,18 @@ describe('TodoSeite', () => {
     expect(standHoerer.has(blattHoerer)).toBe(false)
   })
 
+  it('aufgeklappt bleibt aufgeklappt, wenn man aus einem Blatt zurückkommt', async () => {
+    eintraege = Array.from({ length: 8 }, (_, i) => ({ ...EINTRAG, kennung: `e${i}`, titel: `Eintrag ${i}` }))
+    const zeilen = () => screen.queryAllByRole('button', { name: /Eintrag/ }).length
+    render(seite())
+    fireEvent.click(await screen.findByRole('button', { name: '3 weitere zeigen' }))
+    fireEvent.click(screen.getByRole('button', { name: /Eintrag 7/ }))
+    await screen.findByTestId('freigabe-flaeche')
+    fireEvent.click(screen.getByRole('button', { name: '‹ Todos' }))
+    await waitFor(() => expect(zeilen()).toBe(8))
+    expect(screen.getByRole('button', { name: 'Weniger zeigen' })).toBeTruthy()
+  })
+
   it('kennt die App die Freigabe nicht mehr, steht das da und nicht „nicht erreichbar"', async () => {
     lageAntwort = async () => ({ ok: false })
     render(seite())
