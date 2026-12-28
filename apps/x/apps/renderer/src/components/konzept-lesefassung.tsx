@@ -1,6 +1,8 @@
 import { createElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { konzept } from '@x/shared'
 import { ansichtLageBeobachten, ansichtLageMessen, type AnsichtLage } from '@/lib/ansicht-lage'
+import { noteOpenRequest } from '@/lib/konzept-flaeche'
+import { toKnowledgePath } from '@/lib/wiki-links'
 import { lesefassung, type LeseKnoten, type LeseTag } from '@/lib/konzept-lesefassung'
 
 /** Grundformat je Tag (nur Klassen, nie Attribute aus der Datei). */
@@ -90,7 +92,8 @@ function VideoDaten({ video }: { video: konzept.VideoKonzept }) {
 
 /**
  * Lesefassung statt Seite, wenn kein Gastbereich eingerichtet ist: Text und Grundformat aus der Datei plus der
- * Datenblock als Text. Kein Rahmen, kein Gast, nichts aus der Datei läuft, Links sind nicht klickbar.
+ * Datenblock als Text. Kein Rahmen, kein Gast, nichts aus der Datei läuft, Links sind nicht klickbar; nur die Bezüge
+ * des Datenblocks öffnen ihre Notiz.
  */
 /** Kurzer Satz neben dem Umschalter, je Ergebnis von „Gezeichnet". */
 export const ZEICHNEN_HINWEIS = {
@@ -98,6 +101,44 @@ export const ZEICHNEN_HINWEIS = {
   eigenesFenster: 'Gezeichnet gibt es nur in VibeMind.',
   fehler: 'Konnte nicht gezeichnet werden, hier die Lesefassung.',
 } as const
+
+/** Satz neben einem Bezug, dessen Datei es nicht (mehr) gibt. */
+export const NOTIZ_FEHLT = 'Diese Notiz gibt es nicht.'
+
+/** Dateien, die ein Bezug meinen kann, in dieser Reihenfolge: die Notiz, sonst das Konzept am selben Ort. Leer: nur Text. */
+function bezugDateien(bezug: string): string[] {
+  const pfad = toKnowledgePath(bezug.trim().replace(/^\[\[/, '').replace(/\]\]$/, ''))
+  if (pfad === null || /[:<>"|?*]/.test(pfad) || noteOpenRequest({ type: 'rowboat:notiz-oeffnen', pfad }) !== pfad) return []
+  return pfad.endsWith('.md') ? [pfad, pfad.replace(/\.md$/, '.html')] : [pfad]
+}
+
+/** Ein Bezug aus dem Datenblock: ein Klick zeigt die Notiz. Der Text bleibt, wie er in der Datei steht. */
+function Bezug({ bezug }: { bezug: string }) {
+  const [fehlt, setFehlt] = useState(false)
+  const dateien = bezugDateien(bezug)
+  if (dateien.length === 0) return <>{bezug}</>
+  const oeffnen = async () => {
+    setFehlt(false)
+    try {
+      for (const path of dateien) {
+        if (!(await window.ipc.invoke('workspace:exists', { path })).exists) continue
+        window.dispatchEvent(new CustomEvent('rowboat:open-note', { detail: { path } }))
+        return
+      }
+    } catch {
+      // Rowboat antwortet nicht: wie „nicht gefunden“, der Klick darf nicht still verpuffen.
+    }
+    setFehlt(true)
+  }
+  return (
+    <>
+      <button type="button" onClick={() => void oeffnen()} className="text-left underline underline-offset-2 hover:text-primary">
+        {bezug}
+      </button>
+      {fehlt && <span role="status" className="ml-2 text-xs text-muted-foreground">{NOTIZ_FEHLT}</span>}
+    </>
+  )
+}
 
 /** Eine App ohne diesen Kanal lehnt ab; dann bleibt das Bild, wo sie es hingelegt hat. */
 function lageMelden(path: string, lage: AnsichtLage | { lage: 'weg' }): void {
@@ -188,7 +229,7 @@ export function KonzeptLesefassung({
             <h2 className="mb-1 text-sm font-semibold">Bezüge</h2>
             <ul className="list-disc pl-6">
               {bezuege.map((b, i) => (
-                <li key={i}>{b}</li>
+                <li key={i}><Bezug bezug={b} /></li>
               ))}
             </ul>
           </div>
