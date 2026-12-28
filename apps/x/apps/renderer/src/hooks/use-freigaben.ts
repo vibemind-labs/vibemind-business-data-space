@@ -10,45 +10,60 @@ const ohneListe = (stand: Antwort['stand']): Antwort => ({ stand, eintraege: [],
 
 /**
  * Was in Sales auf Freigabe wartet: geholt beim Öffnen der Seite, bei Fokus des Fensters und jede Minute, solange die
- * Seite zu sehen ist. `null` = noch keine Antwort. Die Einträge bleiben hier: nicht speichern, nicht protokollieren.
+ * Seite zu sehen ist, und sobald die voice-App meldet, dass sich Marke oder Zugang geändert haben. `null` = noch keine
+ * Antwort. Die Einträge bleiben hier: nicht speichern, nicht protokollieren.
  */
 export function useFreigaben(): { liste: FreigabenListe | null; erneut: () => void } {
   const [liste, setListe] = useState<FreigabenListe | null>(null)
-  const [versuch, setVersuch] = useState(0)
   // Über das Ausblenden der Seite hinaus: auch danach nie zwei Anfragen zugleich.
   const laufend = useRef<Promise<void> | null>(null)
+  const verwerfenRef = useRef<() => void>(() => {})
 
   useEffect(() => {
     let vorbei = false
+    // Zählt, wie oft die Liste verworfen wurde: eine Antwort von davor gilt nicht mehr.
+    let runde = 0
     const holen = () => {
       if (vorbei || laufend.current || document.visibilityState === 'hidden') return
+      const gefragtIn = runde
       laufend.current = window.ipc
         .invoke('freigaben:liste', null)
         .catch(() => ohneListe('nicht-erreichbar'))
         .then((antwort) => {
           laufend.current = null
-          if (!vorbei) setListe({ ...antwort, geholt: Date.now() })
+          if (!vorbei && gefragtIn === runde) setListe({ ...antwort, geholt: Date.now() })
         })
     }
-    // Eine Anfrage von vorhin kennt die letzte Entscheidung womöglich nicht: abwarten, dann neu fragen.
-    if (laufend.current) void laufend.current.then(holen)
-    else holen()
+    // Eine laufende Anfrage kennt den neuen Stand womöglich nicht: abwarten, dann neu fragen.
+    const neuHolen = () => {
+      if (laufend.current) void laufend.current.then(holen)
+      else holen()
+    }
+    const verwerfen = () => {
+      runde += 1
+      setListe({ ...ohneListe('laedt'), geholt: Date.now() })
+      neuHolen()
+    }
+    verwerfenRef.current = verwerfen
+    // `laedt` heißt hier: Marke oder Zugang haben sich geändert. Alle anderen Wörter gelten dem Blatt.
+    const abmelden = window.ipc.on('freigaben:stand', (e) => {
+      if (e.stand === 'laedt') verwerfen()
+    })
+    neuHolen()
     const takt = setInterval(holen, TAKT_MS)
     window.addEventListener('focus', holen)
     document.addEventListener('visibilitychange', holen)
     return () => {
       vorbei = true
+      abmelden()
       clearInterval(takt)
       window.removeEventListener('focus', holen)
       document.removeEventListener('visibilitychange', holen)
-      // Wer zurückkommt, soll nichts Erledigtes sehen. Nach „Erneut versuchen“ bleibt der Ladehinweis stehen.
-      setListe((alt) => (alt?.stand === 'laedt' ? alt : null))
+      // Wer zurückkommt, soll nichts Erledigtes sehen.
+      setListe(null)
     }
-  }, [versuch])
-
-  const erneut = useCallback(() => {
-    setListe({ ...ohneListe('laedt'), geholt: Date.now() })
-    setVersuch((n) => n + 1)
   }, [])
+
+  const erneut = useCallback(() => verwerfenRef.current(), [])
   return { liste, erneut }
 }

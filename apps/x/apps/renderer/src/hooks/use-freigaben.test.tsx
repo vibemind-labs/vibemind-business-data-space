@@ -10,6 +10,7 @@ const LISTE = {
 }
 type Offen = { loese: (a: unknown) => void; scheitere: () => void }
 let offen: Offen[] = []
+let hoerer: ((e: { stand: string }) => void) | null = null
 let sichtbarkeit: DocumentVisibilityState = 'visible'
 const ruhe = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 const antworte = async (a: unknown = LISTE) => { offen.at(-1)?.loese(a); await ruhe() }
@@ -17,12 +18,16 @@ const antworte = async (a: unknown = LISTE) => { offen.at(-1)?.loese(a); await r
 beforeEach(() => {
   vi.useFakeTimers()
   offen = []
+  hoerer = null
   sichtbarkeit = 'visible'
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => sichtbarkeit)
   Object.assign(window, {
     ipc: {
       invoke: () => new Promise((loese, nein) => { offen.push({ loese, scheitere: () => nein(new Error('kanal_nicht_freigegeben')) }) }),
-      on: () => () => {},
+      on: (kanal: string, fn: (e: { stand: string }) => void) => {
+        if (kanal === 'freigaben:stand') hoerer = fn
+        return () => { hoerer = null }
+      },
       send: () => {},
     },
   })
@@ -98,10 +103,59 @@ it('„erneut" zeigt keinen alten Stand und wartet eine laufende Anfrage ab, sta
   expect(result.current.liste).toMatchObject(LISTE)
 })
 
+it('Marke oder Zugang geändert: die Liste ist sofort weg und wird neu geholt', async () => {
+  const { result } = renderHook(() => useFreigaben())
+  await antworte()
+  act(() => hoerer?.({ stand: 'laedt' }))
+  expect(result.current.liste).toMatchObject({ stand: 'laedt', eintraege: [], gesamt: 0 })
+  expect(offen).toHaveLength(2)
+  await antworte({ ...LISTE, gesamt: 5 })
+  expect(result.current.liste).toMatchObject({ stand: 'da', gesamt: 5 })
+  // Andere Wörter gelten dem Blatt, nicht der Liste.
+  act(() => hoerer?.({ stand: 'da' }))
+  expect(offen).toHaveLength(2)
+})
+
+it('eine Antwort auf eine Anfrage von vor der Meldung wird nie gezeigt, auch nicht für ein Bild', async () => {
+  const gezeigt: unknown[] = []
+  renderHook(() => {
+    const { liste } = useFreigaben()
+    gezeigt.push(liste?.gesamt ?? null)
+  })
+  // Meldung und alte Antwort treffen zusammen ein, noch bevor React neu zeichnet.
+  await act(async () => {
+    hoerer?.({ stand: 'laedt' })
+    offen[0].loese({ ...LISTE, gesamt: 77 })
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(gezeigt).not.toContain(77)
+  expect(offen).toHaveLength(2)
+  await antworte({ ...LISTE, gesamt: 3 })
+  expect(gezeigt.at(-1)).toBe(3)
+  expect(gezeigt).not.toContain(77)
+})
+
+it('mehrere Meldungen kurz nacheinander ergeben genau eine gültige Liste', async () => {
+  const { result } = renderHook(() => useFreigaben())
+  act(() => { hoerer?.({ stand: 'laedt' }); hoerer?.({ stand: 'laedt' }) })
+  expect(offen).toHaveLength(1)
+  await antworte({ ...LISTE, gesamt: 1 })
+  expect(offen).toHaveLength(2)
+  act(() => hoerer?.({ stand: 'laedt' }))
+  await antworte({ ...LISTE, gesamt: 2 })
+  expect(result.current.liste).toMatchObject({ stand: 'laedt' })
+  expect(offen).toHaveLength(3)
+  await antworte({ ...LISTE, gesamt: 3 })
+  expect(result.current.liste).toMatchObject({ stand: 'da', gesamt: 3 })
+  await ruhe(1_000)
+  expect(offen).toHaveLength(3)
+})
+
 it('nach dem Verlassen fragt nichts mehr', async () => {
   const { unmount } = renderHook(() => useFreigaben())
   await antworte()
   unmount()
+  expect(hoerer).toBeNull()
   act(() => { window.dispatchEvent(new Event('focus')) })
   await ruhe(180_000)
   expect(offen).toHaveLength(1)
