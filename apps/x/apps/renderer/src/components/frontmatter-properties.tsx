@@ -45,6 +45,10 @@ export function FrontmatterProperties({ raw, onRawChange, editable = true }: Fro
   }, [editingNewKey])
 
   const commit = useCallback((updated: FieldEntry[]) => {
+    // Nichts geändert: nichts melden. Sonst schriebe schon Anklicken und Verlassen die Datei in unserer Schreibweise neu.
+    // Verglichen wird mit dem zuletzt Gemeldeten, denn `raw` kann noch der Stand davor sein.
+    const bisher = lastCommittedRaw.current
+    if (fieldsToRaw(updated, bisher) === fieldsToRaw(fieldsFromRaw(bisher), bisher)) return
     // Use the latest raw seen as the preserve-source so structured keys
     // (like `live:`) survive a round-trip through this UI.
     const newRaw = fieldsToRaw(updated, raw ?? lastCommittedRaw.current)
