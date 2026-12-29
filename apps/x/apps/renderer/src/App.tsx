@@ -1051,7 +1051,9 @@ function App() {
   const [googleDocSyncDirection, setGoogleDocSyncDirection] = useState<'up' | 'down' | null>(null)
   const debouncedContent = useDebounce(editorContent, 500)
   const initialContentRef = useRef<string>('')
-  const renameInProgressRef = useRef(false)
+  // Laufende automatische Umbenennungen, je bisherigem Pfad: wo die Notiz danach liegt und welcher Text dort
+  // steht. Wer dieselbe Notiz solange speichern will, wartet darauf; sonst entsteht sie am alten Pfad neu.
+  const umbenennungenRef = useRef<Map<string, Promise<{ pfad: string; text: string | undefined }>>>(new Map())
   // Die gewählte Notiz, deren Text der Editor noch nicht oder gar nicht bekommen hat. Solange gehört
   // editorPathRef noch der vorigen Notiz, und nichts Getipptes darf irgendwohin gespeichert werden.
   const [ladeStand, setLadeStand] = useState<{ pfad: string; gescheitert: boolean } | null>(null)
@@ -3349,19 +3351,37 @@ function App() {
     }
   }, [hatUngespeichertes, seiteImmerGesperrt, selectedPath, vergissNotiz])
 
-  const saveTabMarkdown = useCallback(async (paths: string[]) => {
+  const saveTabMarkdown = useCallback(async (paths: string[], opts?: { nurVorhandene?: boolean }) => {
     for (const path of paths) {
       if (!path.endsWith('.md')) continue
       if (seiteNurAnzeige(path)) continue
-      const content = editorContentByPathRef.current.get(path)
+      let ziel = path
+      let content = editorContentByPathRef.current.get(path)
       const baseline = initialContentByPathRef.current.get(path)
-      if (content === undefined || baseline === undefined || content === baseline) continue
-      await window.ipc.invoke('workspace:writeFile', {
-        path, data: joinFrontmatter(frontmatterByPathRef.current.get(path) ?? null, content),
-      })
-      setInitialContentForPath(path, content)
+      const kopf = frontmatterByPathRef.current.get(path) ?? null
+      if (content === undefined) continue
+      const umbenennung = umbenennungenRef.current.get(path)
+      if (umbenennung) {
+        const danach = await umbenennung
+        content = rewriteOpenDocumentForRename(content, path, danach.pfad, false)
+        ziel = danach.pfad
+        if (content === danach.text) continue
+      } else if (baseline === undefined || content === baseline) continue
+      if (opts?.nurVorhandene && !(await window.ipc.invoke('workspace:exists', { path: ziel })).exists) continue
+      await window.ipc.invoke('workspace:writeFile', { path: ziel, data: joinFrontmatter(kopf, content) })
+      setInitialContentForPath(ziel, content)
     }
   }, [seiteNurAnzeige, setInitialContentForPath])
+
+  // Das automatische Speichern wartet, bis eine halbe Sekunde nichts getippt wird, und sieht dann nur noch die
+  // Notiz, die jetzt offen ist. Beim Verlassen wird deshalb sofort gespeichert. Eine inzwischen gelöschte Notiz
+  // entsteht dabei nicht neu; ihr Text bleibt im Zwischenspeicher.
+  useEffect(() => {
+    if (!selectedPath) return
+    return () => {
+      void saveTabMarkdown([selectedPath], { nurVorhandene: true }).catch((err) => console.error('Failed to save file:', err))
+    }
+  }, [saveTabMarkdown, selectedPath])
 
   // Load file content when selected
   useEffect(() => {
@@ -3481,14 +3501,9 @@ function App() {
         // Der Fehlertext nennt den Pfad, und der den Titel der Mitschrift.
         console.error('Failed to load file:', seiteImmerGesperrt(pathToLoad) && err instanceof Error ? err.name : err)
         if (!cancelled && fileLoadRequestIdRef.current === requestId && selectedPathRef.current === pathToLoad) {
-          // Ab hier zeigt nichts mehr auf die vorige Notiz. Ihr automatisches Speichern steht vielleicht
-          // noch aus und fände unten einen leeren Text vor, also jetzt.
-          const vorige = editorPathRef.current
+          // Ab hier zeigt nichts mehr auf die vorige Notiz; gespeichert wurde sie beim Verlassen.
           editorPathRef.current = null
           merkeLadeStand({ pfad: pathToLoad, gescheitert: true })
-          if (vorige && !renameInProgressRef.current) {
-            void saveTabMarkdown([vorige]).catch((e) => console.error('Failed to save file:', e))
-          }
           setFileContent('')
           setEditorContent('')
           editorContentRef.current = ''
@@ -3499,7 +3514,7 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [selectedPath, ladeVersuch, merkeLadeStand, saveTabMarkdown, seiteImmerGesperrt, setEditorCacheForPath, setInitialContentForPath])
+  }, [selectedPath, ladeVersuch, merkeLadeStand, seiteImmerGesperrt, setEditorCacheForPath, setInitialContentForPath])
 
   // Track recently opened markdown files for wiki links
   useEffect(() => {
@@ -3522,11 +3537,18 @@ function App() {
     if (!debouncedContent) return
     if (selectedPathRef.current === pathAtStart && debouncedContent !== editorContentRef.current) return
 
+    if (umbenennungenRef.current.has(pathAtStart)) {
+      void saveTabMarkdown([pathAtStart]).catch((err) => console.error('Failed to save file:', err))
+      return
+    }
+
     const saveFile = async () => {
       const wasActiveAtStart = selectedPathRef.current === pathAtStart
       if (wasActiveAtStart) setIsSaving(true)
       let pathToSave = pathAtStart
-      let contentToSave = joinFrontmatter(frontmatterByPathRef.current.get(pathAtStart) ?? null, debouncedContent)
+      const kopf = frontmatterByPathRef.current.get(pathAtStart) ?? null
+      let contentToSave = joinFrontmatter(kopf, debouncedContent)
+      let umbenennungFertig = () => {}
       let renamedFrom: string | null = null
       let renamedTo: string | null = null
       try {
@@ -3534,7 +3556,6 @@ function App() {
         if (
           wasActiveAtStart &&
           selectedPathRef.current === pathAtStart &&
-          !renameInProgressRef.current &&
           pathAtStart.startsWith('knowledge/')
         ) {
           const currentBase = getBaseName(pathAtStart)
@@ -3546,6 +3567,15 @@ function App() {
               const parentDir = pathAtStart.split('/').slice(0, -1).join('/')
               let targetPath = `${parentDir}/${desiredName}.md`
               if (targetPath !== pathAtStart) {
+                // Eine nach der anderen, sonst suchen sich zwei Notizen denselben freien Namen aus.
+                const andere = [...umbenennungenRef.current.values()]
+                umbenennungenRef.current.set(pathAtStart, new Promise((resolve) => {
+                  umbenennungFertig = () => {
+                    umbenennungenRef.current.delete(pathAtStart)
+                    resolve({ pfad: pathToSave, text: initialContentByPathRef.current.get(pathToSave) })
+                  }
+                }))
+                await Promise.all(andere)
                 let suffix = 1
                 while (true) {
                   const exists = await window.ipc.invoke('workspace:exists', { path: targetPath })
@@ -3553,19 +3583,18 @@ function App() {
                   targetPath = `${parentDir}/${desiredName}-${suffix}.md`
                   suffix += 1
                 }
-                renameInProgressRef.current = true
                 await window.ipc.invoke('workspace:rename', { from: pathAtStart, to: targetPath })
                 pathToSave = targetPath
                 const rewrittenBody = rewriteOpenDocumentForRename(debouncedContent, pathAtStart, targetPath, false)
-                contentToSave = joinFrontmatter(frontmatterByPathRef.current.get(pathAtStart) ?? null, rewrittenBody)
+                contentToSave = joinFrontmatter(kopf, rewrittenBody)
                 renamedFrom = pathAtStart
                 renamedTo = targetPath
-                editorPathRef.current = targetPath
+                // Inzwischen kann eine andere Notiz offen sein; deren Text darf nicht hierher.
+                if (editorPathRef.current === pathAtStart) editorPathRef.current = targetPath
                 untitledRenameReadyPathsRef.current.delete(pathAtStart)
                 // Migrate frontmatter entry
-                const fmEntry = frontmatterByPathRef.current.get(pathAtStart)
                 frontmatterByPathRef.current.delete(pathAtStart)
-                frontmatterByPathRef.current.set(targetPath, fmEntry ?? null)
+                frontmatterByPathRef.current.set(targetPath, kopf)
                 deleteInitialContentForPath(pathAtStart)
                 const cachedContent = editorContentByPathRef.current.get(pathAtStart)
                 if (cachedContent !== undefined) {
@@ -3612,6 +3641,12 @@ function App() {
           })
 
           if (selectedPathRef.current === fromPath) {
+            // Was während des Schreibens dazukam, steht noch unter dem alten Pfad.
+            const nachgetippt = editorContentByPathRef.current.get(fromPath)
+            if (nachgetippt !== undefined) {
+              setEditorCacheForPath(toPath, rewriteOpenDocumentForRename(nachgetippt, fromPath, toPath, false))
+              removeEditorCacheForPath(fromPath)
+            }
             setSelectedPath(toPath)
           }
         }
@@ -3624,14 +3659,14 @@ function App() {
       } catch (err) {
         console.error('Failed to save file:', err)
       } finally {
-        renameInProgressRef.current = false
+        umbenennungFertig()
         if (wasActiveAtStart && (selectedPathRef.current === pathAtStart || selectedPathRef.current === pathToSave)) {
           setIsSaving(false)
         }
       }
     }
     saveFile()
-  }, [debouncedContent, deleteInitialContentForPath, seiteNurAnzeige, setHistory, setInitialContentForPath])
+  }, [debouncedContent, deleteInitialContentForPath, removeEditorCacheForPath, saveTabMarkdown, seiteNurAnzeige, setEditorCacheForPath, setHistory, setInitialContentForPath])
 
   // Close version history panel when switching files
   useEffect(() => {
