@@ -309,6 +309,7 @@ import { Command, CommandEmpty, CommandItem, CommandList } from '@/components/ui
 import { ensureMarkdownExtension, normalizeWikiPath, splitWikiFragment, wikiLabel } from '@/lib/wiki-links'
 import { canCreateWikiTarget } from '@/lib/graph-html'
 import { extractAllFrontmatterValues, buildFrontmatter } from '@/lib/frontmatter'
+import { unterMitschriften } from '@/lib/mitschriften'
 import { RowboatMentionPopover } from './rowboat-mention-popover'
 import '@/styles/editor.css'
 
@@ -1644,7 +1645,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         onImageUpload={handleImageUploadWithPlaceholder}
         onExport={onExport}
         googleDoc={googleDoc}
-        onOpenLiveNote={notePath ? () => {
+        // Unter Mitschriften laufen Live-Notizen nie; der Knopf ist der einzige Weg zu ihrem Bereich und zum Chat dahinter.
+        onOpenLiveNote={notePath && !unterMitschriften(notePath) ? () => {
           window.dispatchEvent(new CustomEvent('rowboat:open-live-note-panel', {
             detail: { filePath: notePath },
           }))

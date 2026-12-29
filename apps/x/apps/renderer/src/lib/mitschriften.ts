@@ -6,6 +6,11 @@ export const MITSCHRIFTEN_ROOT = 'knowledge/Mitschriften'
 /** Die eigenen Notizen zu Mitschriften. Den Ordner fasst der Lauf, der die Mitschriften schreibt, nie an. */
 export const ANMERKUNGEN_ROOT = `${MITSCHRIFTEN_ROOT}/Anmerkungen`
 
+/** Liegt die Notiz in einem Ordner „Mitschriften“? Dieselbe Regel wie im Kern (knowledge/mitschriften.ts): jede Tiefe, jede Schreibung. */
+export function unterMitschriften(pfad: string): boolean {
+  return pfad.split('/').some((teil) => teil.toLowerCase() === 'mitschriften')
+}
+
 const OHNE_TITEL = 'Mitschrift'
 const TAG = /^\d{4}-\d{2}-\d{2}$/
 // Was Windows im Namen verbietet, dazu, was in einem [[Verweis]] eine Bedeutung hat.
