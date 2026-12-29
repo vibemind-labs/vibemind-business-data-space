@@ -162,4 +162,19 @@ describe('rewriteWikiLinksForRenamedKnowledgeFile mit HTML-Konzepten', () => {
     expect(await rewriteWikiLinksForRenamedKnowledgeFile(root, 'knowledge/a.md', 'knowledge/A.md')).toBe(0);
     expect(await read('knowledge/n.md')).toBe('[[a]]');
   });
+
+  it('nennt im Protokoll nur die Fehlerart, weder Pfad noch Titel der Notiz', async () => {
+    await write('knowledge/Vertraulich.md', '[[a]]');
+    const protokoll = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const schreiben = vi.spyOn(fs, 'writeFile').mockRejectedValue(
+      Object.assign(new Error("EPERM: operation not permitted, open 'Vertraulich.md'"), { code: 'EPERM' }),
+    );
+    try {
+      expect(await rewriteWikiLinksForRenamedKnowledgeFile(root, 'knowledge/a.md', 'knowledge/b.md')).toBe(0);
+      expect(protokoll.mock.calls).toEqual([['Failed to rewrite wiki links in a file:', 'EPERM']]);
+    } finally {
+      schreiben.mockRestore();
+      protokoll.mockRestore();
+    }
+  });
 });
