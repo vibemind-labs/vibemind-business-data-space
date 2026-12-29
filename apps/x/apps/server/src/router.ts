@@ -1,4 +1,5 @@
 // Modified for VibeMind (Flissel/rowboat vibemind): RPC accepts only Content-Type application/json (#330, fix round 2).
+// The log names no path below a Mitschriften folder.
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { ipc } from '@x/shared';
@@ -76,7 +77,8 @@ export function createRpcRoutes(handlers: RpcHandlers, opts: RpcRouteOptions = {
       // Only the message crosses the wire; the cause chain (an errno, a
       // nested socket error) is worth its line here, where it dies otherwise.
       const cause = err instanceof Error && err.cause !== undefined ? ` — cause: ${describeCause(err.cause)}` : '';
-      console.error(`[server] rpc ${channel} failed: ${message}${cause}`);
+      const line = namesMitschriftenPath(message + cause) ? errorCode(err) : message + cause;
+      console.error(`[server] rpc ${channel} failed: ${line}`);
       return c.json({ error: { code: 'internal', message } }, 500);
     }
   });
@@ -88,6 +90,27 @@ export function createRpcRoutes(handlers: RpcHandlers, opts: RpcRouteOptions = {
 export function isJsonContentType(header: string | undefined): boolean {
   if (!header) return false;
   return header.split(';')[0].trim().toLowerCase() === 'application/json';
+}
+
+// VibeMind: a path below a folder named Mitschriften carries the title of a
+// recorded meeting, possibly one that was just deleted; the log must not keep
+// it. Same folder rule as core's knowledge/mitschriften.ts (any depth, any
+// letter case), which takes a path; this is free text around one.
+function namesMitschriftenPath(text: string): boolean {
+  return /(?:^|[^\p{L}\p{N}_.-])mitschriften[\\/]/iu.test(text);
+}
+
+// The error's code, else that of its first cause with one, else its type.
+function errorCode(err: unknown): string {
+  return findCode(err) ?? (err instanceof Error ? err.name : 'unknown');
+}
+
+function findCode(err: unknown, depth = 0): string | undefined {
+  if (!(err instanceof Error) || depth > 3) return undefined;
+  const code = (err as { code?: unknown }).code;
+  if (typeof code === 'string' && /^\w+$/.test(code)) return code;
+  if (err instanceof AggregateError) return err.errors.map((e) => findCode(e, depth + 1)).find(Boolean);
+  return findCode(err.cause, depth + 1);
 }
 
 function describeCause(cause: unknown): string {
