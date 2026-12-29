@@ -8071,7 +8071,7 @@ function App() {
                               editorSessionKey={editorSessionByPath[notePath] ?? 0}
                               frontmatter={noteFrontmatter}
                               onFrontmatterChange={(newRaw) => {
-                                if (seiteImmerGesperrt(notePath) || nichtGeladenRef.current === notePath) return
+                                if (seiteNurAnzeige(notePath) || nichtGeladenRef.current === notePath) return
                                 frontmatterByPathRef.current.set(notePath, newRaw)
                                 // Write updated frontmatter to disk immediately
                                 const currentBody = editorContentRef.current
