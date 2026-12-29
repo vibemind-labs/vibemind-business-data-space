@@ -1,3 +1,4 @@
+// Modified for VibeMind (Flissel/rowboat vibemind): a Mitschrift is never the prior meeting of a prep note.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { generateText } from 'ai';
@@ -9,6 +10,7 @@ import { captureLlmUsage } from '../analytics/usage.js';
 import { withUseCase } from '../analytics/use_case.js';
 import { parseFrontmatter } from '../application/lib/parse-frontmatter.js';
 import { resolveMeetingPrep, type MeetingPrepResult } from './meeting_prep.js';
+import { isMitschriftenPath } from './mitschriften.js';
 
 const MEETINGS_DIR = path.join(WorkDir, 'knowledge', 'Meetings');
 const PREP_DIR = path.join(MEETINGS_DIR, 'prep');
@@ -98,6 +100,7 @@ async function findLastMeetingNote(event: CalendarEvent): Promise<PriorNote | nu
     for (const rel of entries) {
         // Skip our own generated prep notes.
         if (rel.startsWith('prep/') || rel.startsWith(`prep${path.sep}`)) continue;
+        if (isMitschriftenPath(path.join(MEETINGS_DIR, rel))) continue;
         let raw: string;
         try {
             raw = await fs.readFile(path.join(MEETINGS_DIR, rel), 'utf-8');

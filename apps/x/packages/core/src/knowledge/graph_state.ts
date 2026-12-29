@@ -1,8 +1,9 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): skips the channel quarantine knowledge/Kanal/ (Teil E, fix round 4).
+// Modified for VibeMind (Flissel/rowboat vibemind): skips the channel quarantine knowledge/Kanal/ (Teil E, fix round 4) and folders named Mitschriften.
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { WorkDir } from '../config/config.js';
+import { isMitschriftenPath } from './mitschriften.js';
 import { isQuarantinedPath } from './quarantine.js';
 
 /**
@@ -122,7 +123,7 @@ export function getFilesToProcess(
 
         for (const entry of entries) {
             const fullPath = path.join(dir, entry);
-            if (isQuarantinedPath(fullPath)) {
+            if (isQuarantinedPath(fullPath) || isMitschriftenPath(fullPath)) {
                 continue;
             }
             const stat = fs.statSync(fullPath);

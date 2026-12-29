@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): agent_notes sandbox scope (Teil E).
+// Modified for VibeMind (Flissel/rowboat vibemind): agent_notes sandbox scope (Teil E), closed to Mitschriften.
 import fs from 'fs';
 import path from 'path';
 import { WorkDir } from '../config/config.js';
@@ -231,7 +231,7 @@ async function ensureUserEmail(): Promise<string | null> {
 
 // --- Main processing ---
 
-async function processAgentNotes(): Promise<void> {
+export async function processAgentNotes(): Promise<void> {
     ensureAgentNotesDir();
     const state = loadAgentNotesState();
     const userEmail = await ensureUserEmail();
@@ -300,7 +300,8 @@ async function processAgentNotes(): Promise<void> {
             useCase: 'knowledge_sync',
             subUseCase: 'agent_notes',
             // Headless sandbox (Teil E): the only run that may write Agent Notes.
-            sandbox: { ownDirs: ['knowledge/Agent Notes/'] },
+            // Its read tools must not reach Mitschriften.
+            sandbox: { ownDirs: ['knowledge/Agent Notes/'], hideMitschriften: true },
             ...asRunModelOptions(await getKgModel()),
             throwOnError: true,
         });

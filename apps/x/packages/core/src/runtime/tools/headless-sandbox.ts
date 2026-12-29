@@ -16,8 +16,9 @@
 //           task / tell-rowboat fence) may only be changed by the run whose
 //           ownFiles name it (the live-note / inline-task agent's target).
 //   Mitschriften: a run with hideMitschriften (graph building, curation, note
-//           tagging) neither reads nor changes a folder of that name, not even
-//           through ownFiles / ownDirs; grep / glob / list drop what is in it.
+//           tagging, Agent Notes) neither reads nor changes a folder of that
+//           name, not even through ownFiles / ownDirs; grep / glob / list
+//           drop what is in it.
 //
 // Enforced centrally in execTool for the file builtins and via a read
 // filter in file-grep / file-glob. Desktop user turns never carry a sandbox.

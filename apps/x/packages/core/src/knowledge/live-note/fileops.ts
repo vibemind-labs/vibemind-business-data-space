@@ -73,6 +73,10 @@ export async function readNoteBody(filePath: string): Promise<string> {
  * {@link patchLiveNote}.
  */
 export async function setLiveNote(filePath: string, live: LiveNote): Promise<void> {
+    // fetchLiveNote never loads these, so the block would be written and never run.
+    if (isMitschriftenPath(absPath(filePath))) {
+        throw new Error('Eine Mitschrift oder Anmerkung kann keine Live-Notiz sein.');
+    }
     const validated = LiveNoteSchema.parse(live);
     return withFileLock(absPath(filePath), async () => {
         const content = await fs.readFile(absPath(filePath), 'utf-8');

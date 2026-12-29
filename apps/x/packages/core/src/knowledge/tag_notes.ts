@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): skips the channel quarantine knowledge/Kanal/ (Teil E, fix round 4); tagging runs are closed to Mitschriften.
+// Modified for VibeMind (Flissel/rowboat vibemind): skips the channel quarantine knowledge/Kanal/ (Teil E, fix round 4); neither lists Mitschriften nor lets tagging runs reach them.
 import fs from 'fs';
 import path from 'path';
 import { WorkDir } from '../config/config.js';
@@ -14,6 +14,7 @@ import {
     type NoteTaggingState,
 } from './note_tagging_state.js';
 import { getNoteTypeDefinitions } from './note_system.js';
+import { isMitschriftenPath } from './mitschriften.js';
 import { isQuarantinedPath } from './quarantine.js';
 
 const SYNC_INTERVAL_MS = 15 * 1000; // 15 seconds
@@ -38,7 +39,7 @@ export function getUntaggedNotes(state: NoteTaggingState): string[] {
         for (const entry of entries) {
             const fullPath = path.join(dir, entry);
             // Channel output is quarantined from background agents.
-            if (isQuarantinedPath(fullPath)) {
+            if (isQuarantinedPath(fullPath) || isMitschriftenPath(fullPath)) {
                 continue;
             }
             const stat = fs.statSync(fullPath);
@@ -73,7 +74,7 @@ export function getUntaggedNotes(state: NoteTaggingState): string[] {
 
     for (const folder of noteFolders) {
         const folderPath = path.join(KNOWLEDGE_DIR, folder);
-        if (isQuarantinedPath(folderPath) || !fs.existsSync(folderPath)) {
+        if (isQuarantinedPath(folderPath) || isMitschriftenPath(folderPath) || !fs.existsSync(folderPath)) {
             continue;
         }
         scanDir(folderPath);

@@ -174,6 +174,20 @@ describe("direct access to Mitschriften is refused with the field", () => {
         expect(await call("file-readText", { path: OPEN[1] }, ctx(HIDE))).not.toHaveProperty("error");
     });
 
+    it("Agent Notes keeps its own folder and still does not get at Mitschriften", async () => {
+        const c = ctx({ ...HIDE, ownDirs: ["knowledge/Agent Notes/"] });
+        const file = "knowledge/Agent Notes/style/email.md";
+        expect(await call("file-mkdir", { path: path.posix.dirname(file) }, c)).not.toHaveProperty("error");
+        expect(await call("file-writeText", { path: file, data: "alt" }, c)).not.toHaveProperty("error");
+        expect(await call("file-editText", { path: file, oldString: "alt", newString: "neu" }, c)).not.toHaveProperty("error");
+        expect(JSON.stringify(await call("file-readText", { path: file }, c))).toContain("neu");
+        expect(JSON.stringify(await call("file-list", { path: "knowledge/Agent Notes", recursive: true }, c))).toContain("email.md");
+        for (const p of HIDDEN) {
+            expect((await call("file-readText", { path: p }, c)).error, p).toMatch(/closed to this background run/);
+        }
+        expect(JSON.stringify(await call("file-list", { path: "knowledge", recursive: true }, c))).not.toMatch(/geheim/);
+    });
+
     it("judges against the injected workspace root, not WorkDir", async () => {
         const fake = path.join(root, "anderswo");
         const c = createSandboxChecker({ workspaceRoot: async () => fake, resolvePath: async (p) => path.resolve(fake, p) });
@@ -185,8 +199,8 @@ describe("direct access to Mitschriften is refused with the field", () => {
 });
 
 describe("legacy engine scope", () => {
-    it("closes the folder for the three agents nobody asks for, for no other", () => {
-        for (const name of ["note_creation", "note_curation", "note_tagging_agent"]) {
+    it("closes the folder for the four agents nobody asks for, for no other", () => {
+        for (const name of ["note_creation", "note_curation", "note_tagging_agent", "agent_notes_agent"]) {
             expect(legacySandbox(name), name).toEqual(HIDE);
         }
         for (const name of ["copilot", "background-task-agent", "live-note-agent", "inline_task_agent", null]) {

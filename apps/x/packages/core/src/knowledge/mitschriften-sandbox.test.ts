@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): new test. The three runs
+// Modified for VibeMind (Flissel/rowboat vibemind): new test. The four runs
 // the user never asks for start with the Mitschriften lock. No model: the
 // headless runner is replaced and records what it is given.
 import fs from 'node:fs';
@@ -36,6 +36,7 @@ function write(rel: string, text: string) {
 
 const { buildGraph, curateNotes } = await import('./build_graph.js');
 const { processUntaggedNotes } = await import('./tag_notes.js');
+const { processAgentNotes } = await import('./agent_notes.js');
 
 beforeEach(() => {
   started.length = 0;
@@ -62,4 +63,14 @@ it('Verschlagworten', async () => {
   write('knowledge/Topics/T.md', '# T\nohne Kopf\n');
   await processUntaggedNotes();
   expect(started).toEqual(gesperrt('note_tagging_agent'));
+});
+
+it('Agent Notes, mit seinem eigenen Ordner', async () => {
+  write('config/user.json', JSON.stringify({ email: 'betreiber@example.com' }));
+  write('knowledge/Agent Notes/inbox.md', '- mag kurze Texte\n');
+  await processAgentNotes();
+  expect(started).toEqual([expect.objectContaining({
+    agentId: 'agent_notes_agent',
+    sandbox: { ownDirs: ['knowledge/Agent Notes/'], hideMitschriften: true },
+  })]);
 });
