@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): curation skips the channel quarantine knowledge/Kanal/ (Teil E, fix round 4).
+// Modified for VibeMind (Flissel/rowboat vibemind): curation skips the channel quarantine knowledge/Kanal/ (Teil E, fix round 4); graph and curation runs are closed to Mitschriften.
 import fs from 'fs';
 import path from 'path';
 import { WorkDir } from '../config/config.js';
@@ -413,6 +413,8 @@ async function createNotesFromBatch(
         message,
         useCase: 'knowledge_sync',
         subUseCase: 'build_graph',
+        // Its search tools must not reach Mitschriften either.
+        sandbox: { hideMitschriften: true },
         ...asRunModelOptions(await getKgModel()),
         throwOnError: true,
     });
@@ -973,6 +975,8 @@ export async function curateNotes(): Promise<void> {
                 message,
                 useCase: 'knowledge_sync',
                 subUseCase: 'curation',
+                // Its search tools must not reach Mitschriften either.
+                sandbox: { hideMitschriften: true },
                 ...asRunModelOptions(await getKgModel()),
                 throwOnError: true,
             });

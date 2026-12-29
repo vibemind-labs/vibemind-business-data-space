@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): skips the channel quarantine knowledge/Kanal/ (Teil E, fix round 4).
+// Modified for VibeMind (Flissel/rowboat vibemind): skips the channel quarantine knowledge/Kanal/ (Teil E, fix round 4); tagging runs are closed to Mitschriften.
 import fs from 'fs';
 import path from 'path';
 import { WorkDir } from '../config/config.js';
@@ -108,6 +108,8 @@ async function tagNoteBatch(
         message,
         useCase: 'knowledge_sync',
         subUseCase: 'tag_notes',
+        // Its search tools must not reach Mitschriften either.
+        sandbox: { hideMitschriften: true },
         ...asRunModelOptions(await getKgModel()),
         throwOnError: true,
     });

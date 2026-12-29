@@ -8,10 +8,24 @@ import { WorkDir } from '../config/config.js';
 
 const FOLDER = 'mitschriften';
 
-// True when any segment of the path below knowledge/ is the folder, at any
+// Registry names of the runs the user never asks for: graph building, curation
+// and tagging. Their search tools are closed to the folder as well (the
+// callers set sandbox.hideMitschriften, see runtime/tools/headless-sandbox.ts).
+export const AGENTS_WITHOUT_MITSCHRIFTEN: ReadonlySet<string> = new Set([
+    'note_creation',
+    'note_curation',
+    'note_tagging_agent',
+]);
+
+// True when any segment of the path below knowledgeDir is the folder, at any
 // depth (_konflikte/Mitschriften/... too) and in any letter case.
-export function isMitschriftenPath(absPath: string): boolean {
-    return path.relative(path.join(WorkDir, 'knowledge'), absPath)
+export function isMitschriftenUnder(knowledgeDir: string, absPath: string): boolean {
+    return path.relative(knowledgeDir, absPath)
         .split(path.sep)
         .some((segment) => segment.toLowerCase() === FOLDER);
+}
+
+// Same, against the live workspace (background scanners).
+export function isMitschriftenPath(absPath: string): boolean {
+    return isMitschriftenUnder(path.join(WorkDir, 'knowledge'), absPath);
 }

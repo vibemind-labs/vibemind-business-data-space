@@ -15,6 +15,9 @@
 //   Autorun notes: a file that already carries a trigger (live:, live_note,
 //           task / tell-rowboat fence) may only be changed by the run whose
 //           ownFiles name it (the live-note / inline-task agent's target).
+//   Mitschriften: a run with hideMitschriften (graph building, curation, note
+//           tagging) neither reads nor changes a folder of that name, not even
+//           through ownFiles / ownDirs; grep / glob / list drop what is in it.
 //
 // Enforced centrally in execTool for the file builtins and via a read
 // filter in file-grep / file-glob. Desktop user turns never carry a sandbox.
@@ -29,6 +32,7 @@ import path from "node:path";
 import { WorkDir } from "../../config/config.js";
 import { isPathInside, resolveFilePathForPermission } from "../../filesystem/files.js";
 import { hasAutorunTrigger } from "../../knowledge/autorun-triggers.js";
+import { AGENTS_WITHOUT_MITSCHRIFTEN, isMitschriftenUnder } from "../../knowledge/mitschriften.js";
 import { PROTECTED_WORKSPACE_ENTRIES } from "./protected-paths.js";
 
 export interface HeadlessSandbox {
@@ -40,9 +44,19 @@ export interface HeadlessSandbox {
     // Workspace-relative directories this run may read although they are
     // otherwise protected (a bg-task's own folder).
     readDirs: string[];
+    // Folders named Mitschriften are closed to this run (knowledge/mitschriften.ts).
+    hideMitschriften?: boolean;
 }
 
 export const EMPTY_SANDBOX: HeadlessSandbox = { ownFiles: [], ownDirs: [], readDirs: [] };
+
+// The legacy engine has no per-run scope and runs:create takes any agent id,
+// so the scope follows from the agent's name there.
+export function legacySandbox(agentName: string | null): HeadlessSandbox {
+    return agentName !== null && AGENTS_WITHOUT_MITSCHRIFTEN.has(agentName)
+        ? { ...EMPTY_SANDBOX, hideMitschriften: true }
+        : EMPTY_SANDBOX;
+}
 
 // The protected entries (protected-paths.ts, ticket #330) plus app state.
 const SECRET_ENTRIES = [
@@ -123,6 +137,15 @@ async function defaultReadText(absPath: string): Promise<string | null> {
     }
 }
 
+// Names of everything below a folder; [] for a file or a missing path.
+async function namesBelow(absPath: string): Promise<string[]> {
+    try {
+        return await fs.readdir(absPath, { recursive: true });
+    } catch {
+        return [];
+    }
+}
+
 export interface SandboxChecker {
     // Error text when the tool call is outside the sandbox, else null.
     toolError(toolName: string, args: Record<string, unknown>, sandbox: HeadlessSandbox): Promise<string | null>;
@@ -139,6 +162,12 @@ export function createSandboxChecker(deps: SandboxDeps = {}): SandboxChecker {
         rels.some((rel) => isPathInside(path.resolve(root, rel), target));
     const isOwnFile = (root: string, sandbox: HeadlessSandbox, target: string) =>
         sandbox.ownFiles.some((rel) => path.relative(path.resolve(root, rel), target) === "");
+
+    // The path as given counts besides the resolved one: the folder may itself
+    // be a link to somewhere else.
+    const hidden = (root: string, inputPath: string, resolved: string, sandbox: HeadlessSandbox) =>
+        sandbox.hideMitschriften === true &&
+        [path.resolve(root, inputPath), resolved].some((p) => isMitschriftenUnder(path.join(root, WRITE_ROOT), p));
 
     function readable(root: string, target: string, sandbox: HeadlessSandbox): boolean {
         if (isOwnFile(root, sandbox, target) || under(root, [...sandbox.ownDirs, ...sandbox.readDirs], target)) {
@@ -174,6 +203,14 @@ export function createSandboxChecker(deps: SandboxDeps = {}): SandboxChecker {
             for (const target of targets) {
                 if (!target.path) return "A path is required.";
                 const resolved = await resolvePath(target.path);
+                // Moving or removing a parent folder would take the folder along.
+                const takesAlong =
+                    sandbox.hideMitschriften === true &&
+                    (toolName === "file-remove" || toolName === "file-rename") &&
+                    (await namesBelow(resolved)).some((name) => isMitschriftenUnder(resolved, path.join(resolved, name)));
+                if (takesAlong || hidden(root, target.path, resolved, sandbox)) {
+                    return `Path "${target.path}" is closed to this background run.`;
+                }
                 if (target.op === "read" && !readable(root, resolved, sandbox)) {
                     return `Path "${target.path}" is not readable for background runs (credentials / app state).`;
                 }
@@ -195,7 +232,8 @@ export function createSandboxChecker(deps: SandboxDeps = {}): SandboxChecker {
             return async (absPath) => {
                 try {
                     const root = await workspaceRoot();
-                    return readable(root, await resolvePath(absPath), sandbox);
+                    const resolved = await resolvePath(absPath);
+                    return !hidden(root, absPath, resolved, sandbox) && readable(root, resolved, sandbox);
                 } catch {
                     return false;
                 }

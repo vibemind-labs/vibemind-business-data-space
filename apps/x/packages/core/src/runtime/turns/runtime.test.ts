@@ -9,7 +9,7 @@ import {
     type ResolvedAgent,
     type ToolDescriptor,
     type TurnBusEvent,
-    type TurnEvent,
+    TurnEvent,
     type TurnStreamEvent,
     isDurableTurnEvent,
     reduceTurn,
@@ -3642,6 +3642,33 @@ describe("channel runs (VibeMind Teil E)", () => {
         expect(contexts[3]).not.toHaveProperty("headlessSandbox");
         // A child spawned from a desktop chat is treated like the chat.
         expect(contexts[3]).not.toHaveProperty("autorunContentForbidden");
+    });
+
+    it("sandbox.hideMitschriften is persisted and read again when a stored turn resumes", async () => {
+        const contexts: ToolExecutionContext[] = [];
+        const models = () => [
+            respond(completedResp(assistantCalls(toolCallPart("G", "fetch-url", { url: "https://x" })))),
+            respond(completedResp(assistantText("done"))),
+        ];
+        const config = { humanAvailable: false, autoPermission: true };
+        for (const sandbox of [{ hideMitschriften: true }, { ownFiles: ["knowledge/Live.md"] }, undefined]) {
+            const first = makeRuntime({ agent: channelAgent, tools: recordingTools([], []), models: models() });
+            const turnId = await newTurn(first.runtime, { sessionId: null, config: { ...config, ...(sandbox ? { sandbox } : {}) } });
+            // What a file on disk would give back: JSON, parsed by the schema.
+            const stored = (await persisted(first.repo, turnId)).map((e) => TurnEvent.parse(JSON.parse(JSON.stringify(e))));
+            expect((stored[0] as Extract<TEvent, { type: "turn_created" }>).config.sandbox).toEqual(sandbox);
+            const repo = new InMemoryTurnRepo();
+            repo.seed(stored);
+            const second = makeRuntime({ agent: channelAgent, tools: recordingTools([], contexts), models: models(), repo });
+            await advanceAndSettle(second.runtime, turnId);
+        }
+        const empty = { ownFiles: [], ownDirs: [], readDirs: [] };
+        expect(contexts.map((c) => c.headlessSandbox)).toEqual([
+            { ...empty, hideMitschriften: true },
+            { ...empty, ownFiles: ["knowledge/Live.md"] },
+            empty,
+        ]);
+        expect(contexts[2].headlessSandbox).not.toHaveProperty("hideMitschriften");
     });
 
     it("round 4: todo and code sessions count as autonomous (quarantine closed), the desktop chat does not", async () => {

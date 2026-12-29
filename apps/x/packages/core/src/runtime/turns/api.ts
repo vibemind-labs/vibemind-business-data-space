@@ -47,6 +47,7 @@ export interface TurnSandboxScope {
     ownFiles?: string[];
     ownDirs?: string[];
     readDirs?: string[];
+    hideMitschriften?: boolean;
 }
 
 // Steering: a caller-supplied drain the advance polls at each model-call

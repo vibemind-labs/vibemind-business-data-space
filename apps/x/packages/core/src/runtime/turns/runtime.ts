@@ -1293,6 +1293,7 @@ class TurnAdvance {
                               ownFiles: scope?.ownFiles ?? [],
                               ownDirs: scope?.ownDirs ?? [],
                               readDirs: scope?.readDirs ?? [],
+                              ...(scope?.hideMitschriften === true ? { hideMitschriften: true } : {}),
                           },
                       }
                     : {}),

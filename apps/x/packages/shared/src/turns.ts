@@ -219,12 +219,15 @@ export const TurnCreated = z.object({
         // from a desktop user chat (treated like the chat). ownFiles /
         // ownDirs / readDirs are workspace-relative exceptions for the run's
         // own target (live note, inline-task note, bg-task folder, ...).
+        // hideMitschriften closes folders named Mitschriften to the run
+        // (graph building, curation, tagging); absent in older turns.
         sandbox: z
             .object({
                 exempt: z.boolean().optional(),
                 ownFiles: z.array(z.string()).optional(),
                 ownDirs: z.array(z.string()).optional(),
                 readDirs: z.array(z.string()).optional(),
+                hideMitschriften: z.boolean().optional(),
             })
             .optional(),
     }),

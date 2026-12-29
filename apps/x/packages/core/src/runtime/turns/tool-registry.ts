@@ -28,7 +28,7 @@ export interface ToolExecutionContext {
     autorunContentForbidden?: boolean;
     // Set for headless and channel runs: file builtins are confined to this
     // sandbox (runtime/tools/headless-sandbox.ts).
-    headlessSandbox?: { ownFiles: string[]; ownDirs: string[]; readDirs: string[] };
+    headlessSandbox?: { ownFiles: string[]; ownDirs: string[]; readDirs: string[]; hideMitschriften?: boolean };
     // Set only for a call the permission checker allowed WITHOUT a prompt
     // because it is on the trusted MCP list: the executor connects only if the
     // entry it uses still matches (mcp.ts executeTool).
