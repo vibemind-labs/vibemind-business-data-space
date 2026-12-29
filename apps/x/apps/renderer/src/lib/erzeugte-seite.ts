@@ -10,10 +10,16 @@
  * Die Zeile tragen auch Notizen anderer Programme (etwa die Firmen-Notizen
  * aus den Geschäftsdaten). Die bleiben, wie sie sind: gesperrt wird nur,
  * was in SPERR_ERZEUGER steht.
+ *
+ * Mitschriften aus Sales gibt auch der Mensch nicht frei: ihr Lauf stellt
+ * den Text wieder her, eine Änderung wäre nach Minuten weg. Eigenes steht
+ * in den Anmerkungen (lib/mitschriften.ts).
  */
 
-/** Programme, deren Seiten Rowboat nur anzeigt: die beiden Schreiber der Doku-Schleife. */
-export const SPERR_ERZEUGER: readonly string[] = ['doku-loop', 'selbstbild']
+const MITSCHRIFT_ERZEUGER = 'rowboat-mitschriften'
+
+/** Programme, deren Seiten Rowboat nur anzeigt: die beiden Schreiber der Doku-Schleife und die Mitschriften aus Sales. */
+export const SPERR_ERZEUGER: readonly string[] = ['doku-loop', 'selbstbild', MITSCHRIFT_ERZEUGER]
 
 const ZEILE = /^erzeugt_von:[ \t]*(.*?)[ \t]*$/
 
@@ -35,7 +41,13 @@ export function gesperrterErzeuger(frontmatter: string | null): string | null {
   return wer !== null && SPERR_ERZEUGER.includes(wer) ? wer : null
 }
 
+/** Ob die Seite eine Mitschrift aus Sales ist: immer nur zum Lesen, ohne Freigabe. */
+export function istMitschrift(frontmatter: string | null): boolean {
+  return erzeugtVon(frontmatter) === MITSCHRIFT_ERZEUGER
+}
+
 /** Ob Rowboat die Seite nur anzeigt, also weder ändern lässt noch speichert. */
 export function istNurAnzeige(frontmatter: string | null, freigegeben: boolean): boolean {
+  if (istMitschrift(frontmatter)) return true
   return !freigegeben && gesperrterErzeuger(frontmatter) !== null
 }

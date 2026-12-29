@@ -53,6 +53,8 @@ interface EditorToolbarProps {
   onOpenLiveNote?: () => void
   liveState?: LivePillState
   googleDoc?: GoogleDocToolbarState
+  /** Nur der Export: alles andere ändert den Text oder den Kopf der Notiz. */
+  nurLesen?: boolean
 }
 
 export interface GoogleDocToolbarState {
@@ -115,6 +117,7 @@ export function EditorToolbar({
   onOpenLiveNote,
   liveState,
   googleDoc,
+  nurLesen = false,
 }: EditorToolbarProps) {
   const [linkUrl, setLinkUrl] = useState('')
   const [isLinkPopoverOpen, setIsLinkPopoverOpen] = useState(false)
@@ -180,6 +183,35 @@ export function EditorToolbar({
   }, [onImageUpload])
 
   if (!editor) return null
+
+  const exportMenue = onExport && (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          title="Export"
+        >
+          <DownloadIcon className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={() => onExport('md')}>
+          <FileTextIcon className="size-4 mr-2" />
+          Markdown (.md)
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onExport('pdf')}>
+          <FileIcon className="size-4 mr-2" />
+          PDF (.pdf)
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onExport('docx')}>
+          <FileTypeIcon className="size-4 mr-2" />
+          Word (.docx)
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+  if (nurLesen) return <div className="editor-toolbar">{exportMenue}</div>
 
   const isLinkActive = editor.isActive('link')
 
@@ -424,31 +456,7 @@ export function EditorToolbar({
       {onExport && (
         <>
           <div className="separator" />
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                title="Export"
-              >
-                <DownloadIcon className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => onExport('md')}>
-                <FileTextIcon className="size-4 mr-2" />
-                Markdown (.md)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onExport('pdf')}>
-                <FileIcon className="size-4 mr-2" />
-                PDF (.pdf)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onExport('docx')}>
-                <FileTypeIcon className="size-4 mr-2" />
-                Word (.docx)
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {exportMenue}
         </>
       )}
 

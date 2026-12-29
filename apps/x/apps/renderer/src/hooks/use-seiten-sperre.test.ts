@@ -7,6 +7,7 @@ const koepfe: Record<string, string | null> = {
   'knowledge/Doku/A.md': ERZEUGT,
   'knowledge/Doku/B.md': ERZEUGT,
   'knowledge/Notiz.md': null,
+  'knowledge/Mitschriften/Kurse/M.md': '---\nerzeugt_von: rowboat-mitschriften\n---',
   'knowledge/companys/X.md': '---\nerzeugt_von: rowboat-geschaeftsdaten\n---',
 }
 const kopfVon = (pfad: string) => koepfe[pfad] ?? null
@@ -26,6 +27,17 @@ describe('useSeitenSperre', () => {
     expect(result.current.nurAnzeige('knowledge/Doku/A.md')).toBe(false)
     expect(result.current.istFreigegeben('knowledge/Doku/A.md')).toBe(true)
     expect(result.current.nurAnzeige('knowledge/Doku/B.md')).toBe(true)
+  })
+
+  it('eine Mitschrift lässt sich nicht freigeben', () => {
+    const { result } = renderHook(() => useSeitenSperre(kopfVon))
+    const pfad = 'knowledge/Mitschriften/Kurse/M.md'
+    expect(result.current.immerGesperrt(pfad)).toBe(true)
+    act(() => result.current.freigeben(pfad))
+    expect(result.current.istFreigegeben(pfad)).toBe(false)
+    expect(result.current.nurAnzeige(pfad)).toBe(true)
+    expect(result.current.immerGesperrt('knowledge/Doku/A.md')).toBe(false)
+    expect(result.current.immerGesperrt('knowledge/Notiz.md')).toBe(false)
   })
 
   it('gilt sofort, auch für eine Funktion, die vor der Freigabe gemerkt wurde', () => {

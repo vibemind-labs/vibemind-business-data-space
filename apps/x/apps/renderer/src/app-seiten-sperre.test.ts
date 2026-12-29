@@ -40,3 +40,22 @@ describe('Sperre für erzeugte Seiten in App.tsx', () => {
     expect(text).toContain('<ErzeugteSeiteHinweis')
   })
 })
+
+describe('Mitschriften in App.tsx', () => {
+  it('schreibt die Kopfdaten einer Mitschrift weder in den Zwischenspeicher noch auf die Platte', () => {
+    const kopf = stueck('onFrontmatterChange={(newRaw) => {', 'frontmatterByPathRef.current.set(notePath, newRaw)')
+    expect(kopf).toContain('if (seiteImmerGesperrt(notePath)) return')
+  })
+
+  it('stellt keine frühere Fassung einer Mitschrift wieder her', () => {
+    const kopf = stueck('onRestore={async (oid) => {', "window.ipc.invoke('knowledge:restore'")
+    expect(kopf).toContain('if (seiteImmerGesperrt(versionHistoryPath)) {')
+  })
+
+  it('bietet über einer Mitschrift kein „Trotzdem bearbeiten“ an und nimmt dem Editor die Werkzeuge', () => {
+    expect(text).toContain('const mitschrift = istMitschrift(noteFrontmatter)')
+    expect(text).toContain('{erzeuger !== null && !mitschrift && (')
+    expect(text).toContain('<MitschriftSeite')
+    expect(text).toContain('nurLesen={mitschrift}')
+  })
+})

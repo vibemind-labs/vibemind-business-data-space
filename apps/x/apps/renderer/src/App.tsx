@@ -106,8 +106,9 @@ import { buildHierarchyGraph, graphFileData, parseVaultMap, vaultMapNodeId, type
 import { buildKonzeptGraph, canCreateWikiTarget, graphHtmlNode, graphNodeLabel, graphResolver, knowledgeHtmlFiles, konzepteEinordnen, namensIndex, notizZiele, wikiDateiPfad } from '@/lib/graph-html'
 import { konzeptGraphAnsicht, konzeptNotizKnoten } from '@/lib/konzept-graph-ansicht'
 import { splitFrontmatter, joinFrontmatter } from '@/lib/frontmatter'
-import { gesperrterErzeuger } from '@/lib/erzeugte-seite'
+import { gesperrterErzeuger, istMitschrift } from '@/lib/erzeugte-seite'
 import { ErzeugteSeiteHinweis } from '@/components/erzeugte-seite-hinweis'
+import { MitschriftSeite } from '@/components/mitschrift-seite'
 import { extractConferenceLink } from '@/lib/calendar-event'
 import { OnboardingModal } from '@/components/onboarding'
 import { ComposioGoogleMigrationModal } from '@/components/composio-google-migration-modal'
@@ -1055,9 +1056,11 @@ function App() {
   const frontmatterByPathRef = useRef<Map<string, string | null>>(new Map())
   // Seiten der Doku-Schleife (Kopfzeile erzeugt_von) zeigt Rowboat nur an: nicht ändern, nicht speichern,
   // bis der Mensch die eine Seite freigibt. Sonst schreibt der Editor sie in seiner Schreibweise neu.
+  // Mitschriften aus Sales bleiben immer zu.
   const {
     nurAnzeige: seiteNurAnzeige,
     istFreigegeben: seiteIstFreigegeben,
+    immerGesperrt: seiteImmerGesperrt,
     freigeben: seiteFreigeben,
   } = useSeitenSperre(useCallback((pfad: string) => frontmatterByPathRef.current.get(pfad) ?? null, []))
 
@@ -7943,6 +7946,7 @@ function App() {
                         const linkedGoogleDoc = parseLinkedGoogleDocFrontmatter(noteFrontmatter)
                         const erzeuger = isViewingHistory ? null : gesperrterErzeuger(noteFrontmatter)
                         const nurAnzeige = erzeuger !== null && seiteNurAnzeige(notePath)
+                        const mitschrift = istMitschrift(noteFrontmatter)
                         const noteContent = isViewingHistory
                           ? viewingHistoricalVersion.content
                           : editorContentByPath[notePath]
@@ -7955,13 +7959,18 @@ function App() {
                             className="flex min-h-0 flex-1 flex-col overflow-hidden"
                             data-file-tab-panel={notePath}
                           >
-                            {erzeuger !== null && (
+                            {erzeuger !== null && !mitschrift && (
                               <ErzeugteSeiteHinweis
                                 erzeuger={erzeuger}
                                 freigegeben={seiteIstFreigegeben(notePath)}
                                 onFreigeben={() => seiteFreigeben(notePath)}
                               />
                             )}
+                            <MitschriftSeite
+                              frontmatter={noteFrontmatter}
+                              historie={Boolean(isViewingHistory)}
+                              onOeffnen={navigateToFile}
+                            >
                             <MarkdownEditor
                               ref={(el) => { markdownEditorRef.current = el }}
                               content={noteContent}
@@ -7977,6 +7986,7 @@ function App() {
                               editorSessionKey={editorSessionByPath[notePath] ?? 0}
                               frontmatter={noteFrontmatter}
                               onFrontmatterChange={(newRaw) => {
+                                if (seiteImmerGesperrt(notePath)) return
                                 frontmatterByPathRef.current.set(notePath, newRaw)
                                 // Write updated frontmatter to disk immediately
                                 const currentBody = editorContentRef.current
@@ -7993,6 +8003,7 @@ function App() {
                                 fileHistoryHandlersRef.current = handlers ?? null
                               }}
                               editable={!isViewingHistory && !nurAnzeige}
+                              nurLesen={mitschrift}
                               googleDoc={linkedGoogleDoc && !isViewingHistory ? {
                                 title: linkedGoogleDoc.title,
                                 isSyncing: googleDocSyncDirection,
@@ -8016,6 +8027,7 @@ function App() {
                                 }
                               }}
                             />
+                            </MitschriftSeite>
                           </div>
                         )
                       })()}
@@ -8039,6 +8051,10 @@ function App() {
                           }
                         }}
                         onRestore={async (oid) => {
+                          if (seiteImmerGesperrt(versionHistoryPath)) {
+                            toast.info('Eine Mitschrift ist hier nur zum Lesen.')
+                            return
+                          }
                           try {
                             await window.ipc.invoke('knowledge:restore', {
                               path: versionHistoryPath.startsWith('knowledge/')

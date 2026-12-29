@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { istNurAnzeige } from '@/lib/erzeugte-seite'
+import { istMitschrift, istNurAnzeige } from '@/lib/erzeugte-seite'
 
 /**
  * Merkt sich, welche erzeugten Seiten der Mensch in dieser Sitzung zum
@@ -22,11 +22,15 @@ export function useSeitenSperre(kopfVon: (pfad: string) => string | null) {
     [kopfVon],
   )
 
+  /** Mitschriften aus Sales: keine Freigabe, und auch die Kopfdaten bleiben zu. */
+  const immerGesperrt = useCallback((pfad: string) => istMitschrift(kopfVon(pfad)), [kopfVon])
+
   const freigeben = useCallback((pfad: string) => {
+    if (immerGesperrt(pfad)) return
     if (freigegebenRef.current.has(pfad)) return
     freigegebenRef.current = new Set(freigegebenRef.current).add(pfad)
     setStand((n) => n + 1)
-  }, [])
+  }, [immerGesperrt])
 
-  return { nurAnzeige, istFreigegeben, freigeben }
+  return { nurAnzeige, istFreigegeben, immerGesperrt, freigeben }
 }

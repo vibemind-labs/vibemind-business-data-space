@@ -452,6 +452,8 @@ interface MarkdownEditorProps {
   editorSessionKey?: number
   onHistoryHandlersChange?: (handlers: { undo: () => boolean; redo: () => boolean } | null) => void
   editable?: boolean
+  /** Nie zu bearbeiten: von der Werkzeugleiste bleibt nur der Export. `editable={false}` allein lässt sie stehen. */
+  nurLesen?: boolean
   frontmatter?: string | null
   onFrontmatterChange?: (raw: string | null) => void
   onExport?: (format: 'md' | 'pdf' | 'docx') => void
@@ -650,6 +652,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   editorSessionKey = 0,
   onHistoryHandlersChange,
   editable = true,
+  nurLesen = false,
   frontmatter,
   onFrontmatterChange,
   onExport,
@@ -1647,6 +1650,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           }))
         } : undefined}
         liveState={notePath ? livePillStateForCurrentNote : undefined}
+        nurLesen={nurLesen}
       />
       {(frontmatter !== undefined) && onFrontmatterChange && (
         <FrontmatterProperties

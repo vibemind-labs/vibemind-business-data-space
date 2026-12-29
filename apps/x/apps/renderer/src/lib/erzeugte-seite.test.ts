@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { erzeugtVon, gesperrterErzeuger, istNurAnzeige } from './erzeugte-seite'
+import { erzeugtVon, gesperrterErzeuger, istMitschrift, istNurAnzeige } from './erzeugte-seite'
 
 const kopf = (...zeilen: string[]) => ['---', ...zeilen, '---'].join('\n')
 
@@ -42,10 +42,21 @@ describe('gesperrterErzeuger', () => {
     expect(gesperrterErzeuger(kopf('erzeugt_von: doku-loop'))).toBe('doku-loop')
   })
 
+  it('nennt auch die Mitschriften aus Sales', () => {
+    expect(gesperrterErzeuger(kopf('erzeugt_von: rowboat-mitschriften'))).toBe('rowboat-mitschriften')
+  })
+
   it('lässt Seiten anderer Programme in Ruhe, auch wenn sie die Zeile tragen', () => {
     expect(gesperrterErzeuger(kopf('erzeugt_von: rowboat-geschaeftsdaten'))).toBeNull()
     expect(gesperrterErzeuger(kopf('erzeugt_von: rowboat-assistant'))).toBeNull()
     expect(gesperrterErzeuger(null)).toBeNull()
+  })
+})
+
+describe('istMitschrift', () => {
+  it('gilt nur für den Lauf, der die Mitschriften schreibt', () => {
+    expect(istMitschrift(kopf('erzeugt_von: rowboat-mitschriften'))).toBe(true)
+    for (const fm of [null, kopf('erzeugt_von: selbstbild'), kopf('mitschrift: x')]) expect(istMitschrift(fm)).toBe(false)
   })
 })
 
@@ -58,6 +69,13 @@ describe('istNurAnzeige', () => {
 
   it('sperrt sie nicht mehr, wenn der Mensch sie freigegeben hat', () => {
     expect(istNurAnzeige(erzeugt, true)).toBe(false)
+  })
+
+  it('eine Mitschrift bleibt gesperrt, auch wenn sie als freigegeben gilt', () => {
+    for (const zeile of ['erzeugt_von: rowboat-mitschriften', 'erzeugt_von: "rowboat-mitschriften"']) {
+      expect(istNurAnzeige(kopf(zeile), false)).toBe(true)
+      expect(istNurAnzeige(kopf(zeile), true)).toBe(true)
+    }
   })
 
   it('sperrt keine Seite eines anderen Programms', () => {
