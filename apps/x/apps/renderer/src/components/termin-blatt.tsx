@@ -2,12 +2,12 @@ import { useMemo } from 'react'
 import { SalesBlatt, type BlattAnschluss } from '@/components/sales-blatt'
 import { TERMINE_TEXT } from '@/lib/termine'
 
-/** Im Blatt kann der Abbruch mitten in eine Pause oder Notbremse fallen; ob sie ankam, zeigt erst die neu geladene Seite. */
+/** Im Blatt kann der Abbruch mitten in einen Knopfdruck fallen; ob er ankam, zeigt erst die neu geladene Seite. */
 const BLATT_TEXT = {
   ...TERMINE_TEXT,
   laedt: 'Termin wird geladen …',
   'nicht-erreichbar':
-    'Sales ist nicht erreichbar. Hast du gerade Pause, Weiter oder Notbremse gedrückt? Dann ist unklar, ob es ankam. Sieh mit „Erneut versuchen“ nach oder nimm den Bot im Meeting selbst heraus.',
+    'Sales ist nicht erreichbar. Hast du gerade einen Knopf gedrückt? Dann ist unklar, ob es ankam. Sieh mit „Erneut versuchen“ nach oder nimm den Bot im Meeting selbst heraus.',
 }
 
 const NICHT_MEHR_DA = 'Dieser Termin steht nicht mehr in der Liste. Unter „Meetings“ siehst du den aktuellen Stand.'

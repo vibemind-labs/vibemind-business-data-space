@@ -56,11 +56,11 @@ describe('TerminBlatt', () => {
     expect(hoerer.size).toBe(0)
   })
 
-  it('bricht die Verbindung ab, sagt es, dass Pause oder Notbremse vielleicht nicht ankam, und „Erneut versuchen“ meldet nur das', () => {
+  it('bricht die Verbindung ab, sagt es, dass ein Knopfdruck vielleicht nicht ankam, und „Erneut versuchen“ meldet nur das', () => {
     render(<TerminBlatt kennung={A} onZurueck={onZurueck} />)
     melde('da')
     melde('nicht-erreichbar')
-    expect(satz()).toBe('Sales ist nicht erreichbar. Hast du gerade Pause, Weiter oder Notbremse gedrückt? Dann ist unklar, ob es ankam. Sieh mit „Erneut versuchen“ nach oder nimm den Bot im Meeting selbst heraus.')
+    expect(satz()).toBe('Sales ist nicht erreichbar. Hast du gerade einen Knopf gedrückt? Dann ist unklar, ob es ankam. Sieh mit „Erneut versuchen“ nach oder nimm den Bot im Meeting selbst heraus.')
     // Der lange Satz bricht auch auf breiten Fenstern um.
     expect(screen.getByRole('status').className).toContain('max-w-prose')
     calls = []
