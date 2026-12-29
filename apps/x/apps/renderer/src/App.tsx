@@ -107,6 +107,7 @@ import { buildKonzeptGraph, canCreateWikiTarget, graphHtmlNode, graphNodeLabel, 
 import { konzeptGraphAnsicht, konzeptNotizKnoten } from '@/lib/konzept-graph-ansicht'
 import { splitFrontmatter, joinFrontmatter } from '@/lib/frontmatter'
 import { gesperrterErzeuger } from '@/lib/erzeugte-seite'
+import { istMitschriftPfad } from '@/lib/mitschriften'
 import { ErzeugteSeiteHinweis } from '@/components/erzeugte-seite-hinweis'
 import { MitschriftSeite } from '@/components/mitschrift-seite'
 import { extractConferenceLink } from '@/lib/calendar-event'
@@ -3018,6 +3019,20 @@ function App() {
     })
   }, [])
 
+  /** Alles, was von einer Notiz im Speicher liegt. */
+  const vergissNotiz = useCallback((path: string) => {
+    removeEditorCacheForPath(path)
+    deleteInitialContentForPath(path)
+    frontmatterByPathRef.current.delete(path)
+    untitledRenameReadyPathsRef.current.delete(path)
+  }, [deleteInitialContentForPath, removeEditorCacheForPath])
+
+  const hatUngespeichertes = useCallback((path: string) => {
+    const content = editorContentByPathRef.current.get(path)
+    const baseline = initialContentByPathRef.current.get(path)
+    return !seiteNurAnzeige(path) && content !== undefined && baseline !== undefined && content !== baseline
+  }, [seiteNurAnzeige])
+
   const reloadMarkdownFileIntoEditor = useCallback(async (path: string) => {
     const result = await window.ipc.invoke('workspace:readFile', { path, encoding: 'utf8' })
     const { raw: fm, body } = splitFrontmatter(result.data)
@@ -3189,6 +3204,7 @@ function App() {
         return []
       })()
       const selectedPathAtEvent = selectedPathRef.current
+      const verschwunden = event.type === 'deleted' ? event.path : event.type === 'moved' ? event.from : null
       if (event.type === 'moved') {
         const movedPath = (path: string) => path === event.from || path.startsWith(`${event.from}/`)
           ? event.to + path.slice(event.from.length) : path
@@ -3230,9 +3246,31 @@ function App() {
       // This prevents stale backlinks after rename-rewrite passes touch many files.
       for (const path of eventPaths) {
         if (!path.endsWith('.md')) continue
-        if (selectedPathAtEvent && path === selectedPathAtEvent) continue
+        if (path === selectedPathAtEvent || path === verschwunden) continue
         removeEditorCacheForPath(path)
         deleteInitialContentForPath(path)
+      }
+
+      // Eine Notiz, die es unter diesem Pfad nicht mehr gibt, kommt auch nicht aus dem Speicher zurück,
+      // selbst wenn sie gerade offen war. Nur ungespeicherter Text bleibt; beim Verschieben zieht er mit um.
+      if (verschwunden) {
+        const bekannt = new Set([
+          ...editorContentByPathRef.current.keys(),
+          ...initialContentByPathRef.current.keys(),
+          ...frontmatterByPathRef.current.keys(),
+        ])
+        for (const path of bekannt) {
+          if (path !== verschwunden && !path.startsWith(`${verschwunden}/`)) continue
+          if (hatUngespeichertes(path)) {
+            if (event.type !== 'moved') continue
+            const neu = event.to + path.slice(event.from.length)
+            setEditorCacheForPath(neu, editorContentByPathRef.current.get(path) ?? '')
+            setInitialContentForPath(neu, initialContentByPathRef.current.get(path) ?? '')
+            frontmatterByPathRef.current.set(neu, frontmatterByPathRef.current.get(path) ?? null)
+            if (editorPathRef.current === path) editorPathRef.current = neu
+          }
+          vergissNotiz(path)
+        }
       }
 
       // Keep selection stable if a file is moved externally.
@@ -3297,7 +3335,19 @@ function App() {
     })
     return cleanup
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deleteInitialContentForPath, loadDirectory, removeEditorCacheForPath, setEditorCacheForPath, setInitialContentForPath])
+  }, [deleteInitialContentForPath, hatUngespeichertes, loadDirectory, removeEditorCacheForPath, setEditorCacheForPath, setInitialContentForPath, vergissNotiz])
+
+  // Der Text einer Mitschrift bleibt nur im Speicher, solange sie offen ist. So liest jedes Öffnen nach,
+  // auch wenn die Meldung verpasst wurde, dass sie gelöscht oder berichtigt ist.
+  useEffect(() => {
+    if (!selectedPath) return
+    return () => {
+      if (!istMitschriftPfad(selectedPath) && !seiteImmerGesperrt(selectedPath)) return
+      if (hatUngespeichertes(selectedPath)) return
+      vergissNotiz(selectedPath)
+      if (editorPathRef.current === selectedPath) editorPathRef.current = null
+    }
+  }, [hatUngespeichertes, seiteImmerGesperrt, selectedPath, vergissNotiz])
 
   const saveTabMarkdown = useCallback(async (paths: string[]) => {
     for (const path of paths) {
@@ -6641,10 +6691,7 @@ function App() {
       try {
         await window.ipc.invoke('workspace:remove', { path, opts: { trash: true } })
         if (path.endsWith('.md')) {
-          removeEditorCacheForPath(path)
-          deleteInitialContentForPath(path)
-          untitledRenameReadyPathsRef.current.delete(path)
-          frontmatterByPathRef.current.delete(path)
+          vergissNotiz(path)
         }
         // If the deleted file is on screen, clear it (falls back to chat).
         if (selectedPath === path) {
@@ -6672,7 +6719,7 @@ function App() {
         console.error('Failed to open in file manager:', err)
       })
     },
-  }), [deleteInitialContentForPath, setInitialContentForPath, tree, selectedPath, isGraphOpen, selectedBackgroundTask, workspaceRoot, navigateToFile, navigateToView, openProjects, removeEditorCacheForPath])
+  }), [deleteInitialContentForPath, setInitialContentForPath, tree, selectedPath, isGraphOpen, selectedBackgroundTask, workspaceRoot, navigateToFile, navigateToView, openProjects, vergissNotiz])
 
   // Settings opened from the application menu (Settings… / Keyboard
   // Shortcuts…) — its own dialog instance so the menu can deep-link any tab.
