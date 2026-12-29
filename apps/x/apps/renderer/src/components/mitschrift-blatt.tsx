@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import type { flags, ipc } from '@x/shared'
 import { SalesBlatt, type BlattAnschluss } from '@/components/sales-blatt'
 
-export type MitschriftBlattSeite = ipc.IPCChannels['meetings:lage']['req']['seite']
+export type MitschriftBlattSeite = Exclude<ipc.IPCChannels['meetings:lage']['req']['seite'], 'termin'>
 
 const TEXT = {
   da: null,

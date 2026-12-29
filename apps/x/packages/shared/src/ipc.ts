@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { UseCase } from './analytics.js';
-import { KALENDER_STAENDE, MITSCHRIFT_KENNUNG } from './flags.js';
+import { KALENDER_STAENDE, MITSCHRIFT_KENNUNG, TERMIN_STAENDE } from './flags.js';
 import { DeckOutline, DeckOutlineSlide, EditSlideRequest, GenerateDeckOutlineRequest, GenerateSlideRequest } from './deck.js';
 import { RelPath, Encoding, Stat, DirEntry, ReaddirOptions, ReadFileResult, WorkspaceChangeEvent, WriteFileOptions, WriteFileResult, RemoveOptions } from './workspace.js';
 import { ListToolsResponse } from './mcp.js';
@@ -198,6 +198,16 @@ const FreigabeEintragSchema = z.object({
   gescheitert: z.boolean(),
 });
 export type FreigabeEintrag = z.infer<typeof FreigabeEintragSchema>;
+
+/** Ein kommender oder laufender Termin aus Sales. Weder Weg noch Meeting-Link: beides behält die voice-App. */
+const TerminEintragSchema = z.object({
+  kennung: z.string().regex(MITSCHRIFT_KENNUNG),
+  titel: z.string(),
+  beginn: z.iso.datetime({ offset: true }),
+  ende: z.iso.datetime({ offset: true }),
+  stand: z.enum(TERMIN_STAENDE),
+});
+export type TerminEintrag = z.infer<typeof TerminEintragSchema>;
 
 export const ipcSchemas = {
   'app:getVersions': {
@@ -1329,11 +1339,22 @@ export const ipcSchemas = {
     req: z.object({ stand: z.enum(KALENDER_STAENDE) }),
     res: z.null(),
   },
-  // VibeMind: Bericht und Handbuch einer Mitschrift, als Blatt aus Sales wie bei den Freigaben. Rowboat nennt nur Seite
-  // und Kennung; den Weg in Sales baut allein die App.
+  // VibeMind: die kommenden Termine aus Sales. Wie bei den Freigaben beantwortet das die voice-App selbst; der
+  // Rowboat-Kern bekommt die Einträge nie.
+  'meetings:termine': {
+    req: z.null(),
+    res: z.object({
+      stand: z.enum(KALENDER_STAENDE),
+      eintraege: z.array(TerminEintragSchema),
+      gesamt: z.number(),
+      unvollstaendig: z.boolean(),
+    }),
+  },
+  // VibeMind: ein Termin oder Bericht und Handbuch einer Mitschrift, als Blatt aus Sales wie bei den Freigaben. Rowboat
+  // nennt nur Seite und Kennung; den Weg in Sales kennt allein die App.
   'meetings:lage': {
     req: z.object({
-      seite: z.enum(['bericht', 'handbuch']),
+      seite: z.enum(['bericht', 'handbuch', 'termin']),
       kennung: z.string().regex(MITSCHRIFT_KENNUNG),
       ...AnsichtLageFelder,
     }),

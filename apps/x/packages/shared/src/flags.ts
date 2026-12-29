@@ -19,14 +19,14 @@ export function freigabenEnabled(argv: readonly string[]): boolean {
   return argv.includes(FREIGABEN_ARG);
 }
 
-/** VibeMind: Startargument, mit dem die voice-App Bericht und Handbuch einer Mitschrift aus Sales einschaltet. */
+/** VibeMind: Startargument, mit dem die voice-App in „Meetings“ Termine, Bericht und Handbuch aus Sales einschaltet. */
 export const MEETINGS_ARG = '--vibemind-meetings';
 
 export function meetingsEnabled(argv: readonly string[]): boolean {
   return argv.includes(MEETINGS_ARG);
 }
 
-/** Die Kennung einer Mitschrift in Sales: eine UUID, klein geschrieben. */
+/** Die Kennung einer Mitschrift oder eines Termins in Sales: eine UUID, klein geschrieben. */
 export const MITSCHRIFT_KENNUNG = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** Was die voice-App über ihre Blätter aus Sales meldet (Kanäle `kalender:stand`, `freigaben:stand`, `meetings:stand`). */
@@ -40,3 +40,17 @@ export const KALENDER_STAENDE = [
   'veraltet',
 ] as const;
 export type KalenderStand = (typeof KALENDER_STAENDE)[number];
+
+/** Wie es um den Bot eines Termins steht. Sales liefert dieselben Wörter. */
+export const TERMIN_STAENDE = [
+  'laeuft',
+  'pausiert',
+  'wartet',
+  'kommt',
+  'ohne-bot',
+  'kein-link',
+  'ohne-aufnahme',
+  'beendet',
+  'pruefen',
+] as const;
+export type TerminStand = (typeof TERMIN_STAENDE)[number];

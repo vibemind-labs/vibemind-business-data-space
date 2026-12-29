@@ -925,6 +925,9 @@ export function setupIpcHandlers() {
     'freigaben:aktion': async () => {
       return { ok: false };
     },
+    'meetings:termine': async () => {
+      return { stand: 'kein-zugang', eintraege: [], gesamt: 0, unvollstaendig: false };
+    },
     'meetings:lage': async () => {
       return { ok: false };
     },
