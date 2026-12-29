@@ -1202,7 +1202,20 @@ export function MeetingsView({ onOpenNote, onTakeMeetingNotes, meetingState, mee
   const loadNotes = useCallback(async () => {
     setLoading(true)
     try {
-      const [meetings, alleMitschriften] = await Promise.all([readNoteFiles(MEETINGS_ROOT), readNoteFiles(MITSCHRIFTEN_ROOT)])
+      // Getrennt: Lässt sich ein Ordner nicht lesen, bleiben die Notizen aus dem anderen stehen.
+      const [ausMeetings, ausMitschriften] = await Promise.allSettled([readNoteFiles(MEETINGS_ROOT), readNoteFiles(MITSCHRIFTEN_ROOT)])
+      const fehler: string[] = []
+      if (ausMeetings.status === 'rejected') {
+        console.error('Failed to load meetings:', ausMeetings.reason)
+        fehler.push('Could not load meeting notes.')
+      }
+      if (ausMitschriften.status === 'rejected') {
+        // Nur die Art des Fehlers: sein Text nennt den Pfad.
+        console.error('Mitschriften nicht lesbar:', ausMitschriften.reason instanceof Error ? ausMitschriften.reason.name : 'unbekannt')
+        fehler.push('Mitschriften ließen sich nicht laden.')
+      }
+      const meetings = ausMeetings.status === 'fulfilled' ? ausMeetings.value : []
+      const alleMitschriften = ausMitschriften.status === 'fulfilled' ? ausMitschriften.value : []
       const mitschriften = alleMitschriften.filter((entry) => !entry.path.startsWith(`${ANMERKUNGEN_ROOT}/`))
       const rows = meetings
         // Generated prep notes live under Meetings/prep/ — they're upcoming
@@ -1218,7 +1231,7 @@ export function MeetingsView({ onOpenNote, onTakeMeetingNotes, meetingState, mee
         })
 
       setNotes(rows)
-      setError(null)
+      setError(fehler.join(' ') || null)
     } catch (err) {
       console.error('Failed to load meetings:', err)
       setError('Could not load meeting notes.')
@@ -1306,7 +1319,7 @@ export function MeetingsView({ onOpenNote, onTakeMeetingNotes, meetingState, mee
           <div className="flex items-center justify-center py-10">
             <Loader2 className="size-5 animate-spin text-muted-foreground" />
           </div>
-        ) : error ? (
+        ) : error && notes.length === 0 ? (
           <div className="flex items-center justify-center px-8 py-10 text-center text-sm text-muted-foreground">
             {error}
           </div>
@@ -1320,6 +1333,8 @@ export function MeetingsView({ onOpenNote, onTakeMeetingNotes, meetingState, mee
             </p>
           </div>
         ) : (
+          <>
+          {error && <p className="pb-3 text-sm text-muted-foreground">{error}</p>}
           <div className="overflow-hidden rounded-xl border border-border/60 bg-card">
             <table className="w-full table-fixed border-collapse">
               <colgroup>
@@ -1360,6 +1375,7 @@ export function MeetingsView({ onOpenNote, onTakeMeetingNotes, meetingState, mee
               </tbody>
             </table>
           </div>
+          </>
         )}
         </div>
         </div>

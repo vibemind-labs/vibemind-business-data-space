@@ -54,12 +54,20 @@ describe('anmerkungOeffnen', () => {
   let dateien: Map<string, string>
   let geschrieben: string[]
   const invoke = vi.fn(async (kanal: string, a: { path: string; data: string }) => {
+    // Wie assertSafeRelPath in packages/core/src/workspace/workspace.ts.
+    if (a.path.includes('..')) throw new Error('Path traversal (..) is not allowed')
+    if (kanal === 'workspace:readFile') {
+      const data = dateien.get(a.path)
+      if (data === undefined) throw new Error('ENOENT')
+      return { data }
+    }
     if (kanal === 'workspace:exists') {
       return { exists: dateien.has(a.path) || [...dateien.keys()].some((p) => p.startsWith(`${a.path}/`)) }
     }
     if (kanal === 'workspace:readdir') {
       return [...dateien.keys()].filter((p) => p.startsWith(`${a.path}/`))
-        .map((path) => ({ path, name: path.split('/').at(-1), kind: 'file' }))
+        .map((path) => ({ path, name: path.split('/').at(-1)!, kind: 'file' }))
+        .filter((e) => !e.name.startsWith('.'))
     }
     if (kanal === 'workspace:writeFile') {
       geschrieben.push(a.path)
@@ -110,8 +118,66 @@ describe('anmerkungOeffnen', () => {
     ['Punkt am Ende. . ', 'Punkt am Ende'],
     ['Zeile\neins\u0007', 'Zeile eins'],
     ['???', 'Mitschrift'],
+    ['Und dann... weiter', 'Und dann… weiter'],
+    ['Teil 1..2', 'Teil 1…2'],
+    ['../../oben', '… … oben'],
+    ['Wie geht es weiter...', 'Wie geht es weiter…'],
   ])('macht aus %j einen Namen, den Windows annimmt', async (titel, stamm) => {
     expect(await anmerkungOeffnen({ ...TERMIN, titel })).toBe(`${ORDNER}/2026-12-28 ${stamm} (0a1b2c3d).md`)
+  })
+
+  it.each([['.gitignore', 'gitignore'], ['. .Punkt', 'Punkt'], ['...', '…']])('ohne Tag versteckt %j die Datei nicht', async (titel, stamm) => {
+    const pfad = await anmerkungOeffnen({ ...TERMIN, titel, datum: '' })
+    expect(pfad).toBe(`${ORDNER}/${stamm} (0a1b2c3d).md`)
+    expect(await anmerkungOeffnen({ ...TERMIN, titel, datum: '' })).toBe(pfad)
+    expect(geschrieben).toEqual([pfad])
+  })
+
+  it('entsteht die Datei zwischen Suche und Schreiben, wird sie geöffnet und nicht überschrieben', async () => {
+    const ziel = `${ORDNER}/2026-12-28 Kurs, erste Stunde (0a1b2c3d).md`
+    dateien.set(`${ORDNER}/andere.md`, '')
+    const echt = invoke.getMockImplementation()!
+    invoke.mockImplementationOnce(echt).mockImplementationOnce(async (kanal, a) => {
+      const liste = await echt(kanal, a)
+      dateien.set(ziel, 'aus einem anderen Fenster')
+      return liste
+    })
+    expect(await anmerkungOeffnen(TERMIN)).toBe(ziel)
+    expect(geschrieben).toEqual([])
+    expect(dateien.get(ziel)).toBe('aus einem anderen Fenster')
+  })
+
+  describe('zwei Kennungen mit gleichem Anfang', () => {
+    const ANDERE = '0a1b2c3d-9999-4222-8333-444455556666'
+
+    it('bekommen je eine eigene Anmerkung und finden sie wieder', async () => {
+      const erste = await anmerkungOeffnen({ ...TERMIN, kennung: ANDERE })
+      const zweite = await anmerkungOeffnen(TERMIN)
+      expect(erste).toBe(`${ORDNER}/2026-12-28 Kurs, erste Stunde (0a1b2c3d).md`)
+      expect(zweite).toBe(`${ORDNER}/2026-12-28 Kurs, erste Stunde (${KENNUNG}).md`)
+      expect(dateien.get(zweite)).toContain(`mitschrift: ${KENNUNG}\n`)
+      expect(await anmerkungOeffnen({ ...TERMIN, titel: 'Neu' })).toBe(zweite)
+      expect(await anmerkungOeffnen({ ...TERMIN, kennung: ANDERE, titel: 'Neu' })).toBe(erste)
+      expect(geschrieben).toEqual([erste, zweite])
+    })
+
+    it('eine Datei ohne diesen Kopf zählt, aber erst nach der mit dem passenden', async () => {
+      const ohne = `${ORDNER}/1 ohne Kopf (0a1b2c3d).md`
+      const mit = `${ORDNER}/2 mit Kopf (0a1b2c3d).md`
+      dateien.set(ohne, '# von Hand')
+      dateien.set(mit, `---\r\nmitschrift: "${KENNUNG}"\r\n---\r\nText`)
+      expect(await anmerkungOeffnen(TERMIN)).toBe(mit)
+      expect(await anmerkungOeffnen({ ...TERMIN, kennung: ANDERE })).toBe(ohne)
+      expect(geschrieben).toEqual([])
+    })
+
+    it('lässt sich eine mögliche Datei nicht lesen, wird nichts angelegt', async () => {
+      dateien.set(`${ORDNER}/x (0a1b2c3d).md`, '')
+      const echt = invoke.getMockImplementation()!
+      invoke.mockImplementationOnce(echt).mockImplementationOnce(echt).mockImplementationOnce(async () => { throw new Error('gesperrt') })
+      await expect(anmerkungOeffnen(TERMIN)).rejects.toThrow('gesperrt')
+      expect(geschrieben).toEqual([])
+    })
   })
 
   it('kürzt einen langen Titel im Namen, ohne ein Zeichen zu zerteilen; die Überschrift behält ihn ganz', async () => {

@@ -1,6 +1,7 @@
 import { parse as parseYaml } from 'yaml'
 import { flags } from '@x/shared'
 import { istMitschrift } from '@/lib/erzeugte-seite'
+import { splitFrontmatter } from '@/lib/frontmatter'
 
 export const MITSCHRIFTEN_ROOT = 'knowledge/Mitschriften'
 /** Die eigenen Notizen zu Mitschriften. Den Ordner fasst der Lauf, der die Mitschriften schreibt, nie an. */
@@ -9,6 +10,12 @@ export const ANMERKUNGEN_ROOT = `${MITSCHRIFTEN_ROOT}/Anmerkungen`
 /** Liegt die Notiz in einem Ordner „Mitschriften“? Dieselbe Regel wie im Kern (knowledge/mitschriften.ts): jede Tiefe, jede Schreibung. */
 export function unterMitschriften(pfad: string): boolean {
   return pfad.split('/').some((teil) => teil.toLowerCase() === 'mitschriften')
+}
+
+/** Liegt die Notiz dort, wo der Lauf die Mitschriften ablegt, und nicht bei den Anmerkungen? */
+export function istMitschriftPfad(pfad: string): boolean {
+  const klein = pfad.toLowerCase()
+  return klein.startsWith(`${MITSCHRIFTEN_ROOT.toLowerCase()}/`) && !klein.startsWith(`${ANMERKUNGEN_ROOT.toLowerCase()}/`)
 }
 
 const OHNE_TITEL = 'Mitschrift'
@@ -48,7 +55,10 @@ export function mitschriftAus(frontmatter: string | null): Mitschrift | null {
 }
 
 function titelImNamen(titel: string): string {
-  const sauber = titel.normalize('NFC').replace(NICHT_IM_NAMEN, ' ').replace(/\s+/g, ' ').trim()
+  const sauber = titel.normalize('NFC').replace(NICHT_IM_NAMEN, ' ')
+    // Der Kern lehnt jeden Pfad mit „..“ ab, und eine Datei mit Punkt am Anfang ist versteckt.
+    .replace(/\.{2,}/g, '…').replace(/^[\s.]+/, '')
+    .replace(/\s+/g, ' ').trim()
   const bytes = new TextEncoder()
   let kurz = ''
   let laenge = 0
@@ -62,18 +72,34 @@ function titelImNamen(titel: string): string {
 
 type Termin = Pick<Mitschrift, 'kennung' | 'titel' | 'datum'>
 
+/** Die Kennung im Kopf einer Anmerkung; leer, wenn er sie nicht (mehr) nennt. */
+async function kennungIn(path: string): Promise<string> {
+  const { raw } = splitFrontmatter((await window.ipc.invoke('workspace:readFile', { path })).data)
+  return /^mitschrift:[ \t]*["']?([^"'\s]*)/m.exec(raw ?? '')?.[1] ?? ''
+}
+
 async function suchenOderAnlegen({ kennung, titel, datum }: Termin): Promise<string> {
   // Nur die Kennung zählt: Titel, Art und Tag der Mitschrift können sich seit dem Anlegen geändert haben.
-  const endung = ` (${kennung.slice(0, 8)}).md`
+  const lang = ` (${kennung}).md`
+  let endung = ` (${kennung.slice(0, 8)}).md`
   if ((await window.ipc.invoke('workspace:exists', { path: ANMERKUNGEN_ROOT })).exists) {
     const eintraege = await window.ipc.invoke('workspace:readdir', {
       path: ANMERKUNGEN_ROOT,
       opts: { recursive: false, includeHidden: false, includeStats: false },
     })
-    const vorhanden = eintraege.find((e) => e.kind === 'file' && e.name.endsWith(endung))
-    if (vorhanden) return vorhanden.path
+    const mitEndung = (e: string) => eintraege.filter((x) => x.kind === 'file' && x.name.endsWith(e))
+    let ohneKopf: string | null = null
+    for (const { path } of [...mitEndung(lang), ...mitEndung(endung)]) {
+      const gefunden = await kennungIn(path)
+      if (gefunden === kennung) return path
+      if (gefunden) endung = lang // Der kurze Name gehört schon einer anderen Mitschrift.
+      else ohneKopf ??= path
+    }
+    if (ohneKopf) return ohneKopf
   }
   const path = `${ANMERKUNGEN_ROOT}/${[datum, titelImNamen(titel)].filter(Boolean).join(' ')}${endung}`
+  // Sie kann seit der Suche entstanden sein, etwa in einem anderen Fenster.
+  if ((await window.ipc.invoke('workspace:exists', { path })).exists) return path
   await window.ipc.invoke('workspace:writeFile', {
     path,
     data: `---\nmitschrift: ${kennung}\n---\n\n# Anmerkungen: ${titel.replace(/\s+/g, ' ').trim()}\n\n`,

@@ -7,6 +7,7 @@ import { MeetingsView } from './meetings-view'
 type Datei = [pfad: string, mtimeMs: number]
 let ordner: Record<string, Datei[] | undefined> = {}
 let gelesen: string[] = []
+let kaputt: string[] = []
 let melden: (e: unknown) => void = () => {}
 const onOpenNote = vi.fn()
 
@@ -17,6 +18,7 @@ const TERMIN: Datei = ['knowledge/Mitschriften/Kundentermine/2026-12-22 Kunden_t
 beforeEach(() => {
   ordner = {}
   gelesen = []
+  kaputt = []
   onOpenNote.mockClear()
   Object.assign(window, {
     ipc: {
@@ -25,6 +27,7 @@ beforeEach(() => {
         if (kanal === 'workspace:exists') return { exists: ordner[a.path] !== undefined }
         if (kanal === 'workspace:readdir') {
           gelesen.push(a.path)
+          if (kaputt.includes(a.path)) throw new Error('gesperrt')
           const dateien = ordner[a.path]
           if (!dateien) throw new Error('fehlt')
           return dateien.map(([path, mtimeMs]) => ({ path, name: path.split('/').at(-1), kind: 'file', stat: { mtimeMs } }))
@@ -42,7 +45,7 @@ beforeEach(() => {
     },
   })
 })
-afterEach(() => { cleanup(); melden = () => {} })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); melden = () => {} })
 
 const zeigen = () => render(
   <MeetingsView onOpenNote={onOpenNote} onTakeMeetingNotes={vi.fn()} meetingState="idle" meetingSummarizing={false} />,
@@ -107,6 +110,27 @@ describe('Notizen in Meetings', () => {
     zeigen()
     expect(await zeilen()).toEqual([['Alt', tag('2026-12-20')], ['Eigene Aufnahme', tag('2026-12-27')]])
     expect(kopfzeile()).toEqual(['Note', 'Date', 'Updated'])
+  })
+
+  it.each([
+    ['knowledge/Mitschriften', 'Eigene Aufnahme', 'Mitschriften ließen sich nicht laden.'],
+    ['knowledge/Meetings', 'Kurs, erste Stunde', 'Could not load meeting notes.'],
+  ])('lässt sich %s nicht lesen, steht der andere Ordner trotzdem da, mit Hinweis', async (pfad, name, satz) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    ordner = { 'knowledge/Meetings': [AUFNAHME], 'knowledge/Mitschriften': [KURS] }
+    kaputt = [pfad]
+    zeigen()
+    expect((await zeilen()).map(([n]) => n)).toEqual([name])
+    expect(screen.getByText(satz)).toBeTruthy()
+  })
+
+  it('lässt sich keiner lesen, steht da ein Fehler und nicht „noch keine Notizen“', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    ordner = { 'knowledge/Meetings': [AUFNAHME], 'knowledge/Mitschriften': [KURS] }
+    kaputt = ['knowledge/Meetings', 'knowledge/Mitschriften']
+    zeigen()
+    expect(await screen.findByText(/Could not load meeting notes\./)).toBeTruthy()
+    expect(screen.queryByText(/No meeting notes yet/)).toBeNull()
   })
 
   it('ohne beide Ordner steht der Hinweis da, kein Fehler', async () => {
