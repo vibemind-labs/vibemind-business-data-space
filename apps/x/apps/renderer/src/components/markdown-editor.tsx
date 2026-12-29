@@ -1281,7 +1281,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   // Update editable state when prop changes
   useEffect(() => {
     if (editor) {
-      editor.setEditable(editable)
+      // Ohne false meldet TipTap das Umschalten als Änderung, und die Notiz würde beim Öffnen neu geschrieben.
+      editor.setEditable(editable, false)
     }
   }, [editor, editable])
 
