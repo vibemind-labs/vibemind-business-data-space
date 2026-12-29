@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import appQuelltext from './App.tsx?raw'
 
-// App.tsx ist zu groß für einen Test, der sie aufbaut. Dieser Test hält am Quelltext fest,
+// Dieser Test hält am Quelltext fest (app-notiz-laden.test.tsx baut App.tsx auf, prüft aber nur das Laden),
 // dass die Sperre für erzeugte Seiten an jeder Stelle sitzt, die den Text einer Notiz
 // übernimmt oder speichert. So fällt es auf, wenn eine davon beim Zusammenführen mit dem
 // Original verloren geht.
@@ -20,7 +20,7 @@ const SCHREIBEN = "window.ipc.invoke('workspace:writeFile'"
 describe('Sperre für erzeugte Seiten in App.tsx', () => {
   it('übernimmt keine Änderung des Editors, bevor die Sperre gefragt ist', () => {
     const kopf = stueck('const handleEditorChange = useCallback(', 'setEditorCacheForPath(path, markdown)')
-    expect(kopf).toContain('if (seiteNurAnzeige(path)) return')
+    expect(kopf).toContain('if (seiteNurAnzeige(path) || nichtGeladenRef.current === path) return')
   })
 
   it('speichert beim automatischen Speichern nicht, bevor die Sperre gefragt ist', () => {
@@ -35,8 +35,8 @@ describe('Sperre für erzeugte Seiten in App.tsx', () => {
 
   it('macht den Editor einer gesperrten Seite unveränderbar und zeigt den Hinweis', () => {
     expect(text).toContain('const erzeuger = isViewingHistory ? null : gesperrterErzeuger(noteFrontmatter)')
-    expect(text).toContain('const nurAnzeige = erzeuger !== null && seiteNurAnzeige(notePath)')
-    expect(text).toContain('editable={!isViewingHistory && !nurAnzeige}')
+    expect(text).toContain('const nurAnzeige = seiteNurAnzeige(notePath)')
+    expect(text).toContain('editable={!isViewingHistory && !nurAnzeige && !nichtGeladen}')
     expect(text).toContain('<ErzeugteSeiteHinweis')
   })
 })
@@ -44,7 +44,7 @@ describe('Sperre für erzeugte Seiten in App.tsx', () => {
 describe('Mitschriften in App.tsx', () => {
   it('schreibt die Kopfdaten einer Mitschrift weder in den Zwischenspeicher noch auf die Platte', () => {
     const kopf = stueck('onFrontmatterChange={(newRaw) => {', 'frontmatterByPathRef.current.set(notePath, newRaw)')
-    expect(kopf).toContain('if (seiteImmerGesperrt(notePath)) return')
+    expect(kopf).toContain('if (seiteImmerGesperrt(notePath) || nichtGeladenRef.current === notePath) return')
   })
 
   it('stellt keine frühere Fassung einer Mitschrift wieder her', () => {
@@ -53,7 +53,7 @@ describe('Mitschriften in App.tsx', () => {
   })
 
   it('bietet über einer Mitschrift kein „Trotzdem bearbeiten“ an und nimmt dem Editor die Werkzeuge', () => {
-    expect(text).toContain('const mitschrift = istMitschrift(noteFrontmatter)')
+    expect(text).toContain('const mitschrift = seiteImmerGesperrt(notePath)')
     expect(text).toContain('{erzeuger !== null && !mitschrift && (')
     expect(text).toContain('<MitschriftSeite')
     expect(text).toContain('nurLesen={mitschrift}')

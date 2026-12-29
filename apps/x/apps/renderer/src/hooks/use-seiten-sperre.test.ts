@@ -40,6 +40,21 @@ describe('useSeitenSperre', () => {
     expect(result.current.immerGesperrt('knowledge/Notiz.md')).toBe(false)
   })
 
+  it('sperrt den Ordner der Mitschriften schon, bevor ein Kopf gelesen ist, nicht aber die Anmerkungen', () => {
+    const gelesen = new Map<string, string | null>()
+    const { result } = renderHook(() => useSeitenSperre((pfad) => gelesen.get(pfad)))
+    for (const pfad of ['knowledge/Mitschriften/Kurse/M.md', 'knowledge/Mitschriften/M.md', 'knowledge/mitschriften/Kurse/M.md']) {
+      expect(result.current.nurAnzeige(pfad)).toBe(true)
+      expect(result.current.immerGesperrt(pfad)).toBe(true)
+    }
+    for (const pfad of ['knowledge/Mitschriften/Anmerkungen/M.md', 'knowledge/Mitschriften-alt/M.md', 'knowledge/Notes/M.md']) {
+      expect(result.current.nurAnzeige(pfad)).toBe(false)
+    }
+    // Eine eigene Notiz in dem Ordner: der Lauf fasst sie nie an, also bleibt sie änderbar.
+    gelesen.set('knowledge/Mitschriften/Kurse/M.md', null)
+    expect(result.current.nurAnzeige('knowledge/Mitschriften/Kurse/M.md')).toBe(false)
+  })
+
   it('gilt sofort, auch für eine Funktion, die vor der Freigabe gemerkt wurde', () => {
     const { result } = renderHook(() => useSeitenSperre(kopfVon))
     const vorher = result.current.nurAnzeige

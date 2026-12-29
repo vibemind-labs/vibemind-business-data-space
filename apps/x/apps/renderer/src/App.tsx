@@ -106,7 +106,7 @@ import { buildHierarchyGraph, graphFileData, parseVaultMap, vaultMapNodeId, type
 import { buildKonzeptGraph, canCreateWikiTarget, graphHtmlNode, graphNodeLabel, graphResolver, knowledgeHtmlFiles, konzepteEinordnen, namensIndex, notizZiele, wikiDateiPfad } from '@/lib/graph-html'
 import { konzeptGraphAnsicht, konzeptNotizKnoten } from '@/lib/konzept-graph-ansicht'
 import { splitFrontmatter, joinFrontmatter } from '@/lib/frontmatter'
-import { gesperrterErzeuger, istMitschrift } from '@/lib/erzeugte-seite'
+import { gesperrterErzeuger } from '@/lib/erzeugte-seite'
 import { ErzeugteSeiteHinweis } from '@/components/erzeugte-seite-hinweis'
 import { MitschriftSeite } from '@/components/mitschrift-seite'
 import { extractConferenceLink } from '@/lib/calendar-event'
@@ -1051,6 +1051,15 @@ function App() {
   const debouncedContent = useDebounce(editorContent, 500)
   const initialContentRef = useRef<string>('')
   const renameInProgressRef = useRef(false)
+  // Die gewählte Notiz, deren Text der Editor noch nicht oder gar nicht bekommen hat. Solange gehört
+  // editorPathRef noch der vorigen Notiz, und nichts Getipptes darf irgendwohin gespeichert werden.
+  const [ladeStand, setLadeStand] = useState<{ pfad: string; gescheitert: boolean } | null>(null)
+  const nichtGeladenRef = useRef<string | null>(null)
+  const merkeLadeStand = useCallback((stand: { pfad: string; gescheitert: boolean } | null) => {
+    nichtGeladenRef.current = stand?.pfad ?? null
+    setLadeStand(stand)
+  }, [])
+  const [ladeVersuch, setLadeVersuch] = useState(0)
 
   // Frontmatter state: store raw frontmatter per file path
   const frontmatterByPathRef = useRef<Map<string, string | null>>(new Map())
@@ -1062,7 +1071,7 @@ function App() {
     istFreigegeben: seiteIstFreigegeben,
     immerGesperrt: seiteImmerGesperrt,
     freigeben: seiteFreigeben,
-  } = useSeitenSperre(useCallback((pfad: string) => frontmatterByPathRef.current.get(pfad) ?? null, []))
+  } = useSeitenSperre(useCallback((pfad: string) => frontmatterByPathRef.current.get(pfad), []))
 
   // Version history state
   const [versionHistoryPath, setVersionHistoryPath] = useState<string | null>(null)
@@ -3025,7 +3034,7 @@ function App() {
   }, [setEditorCacheForPath, setInitialContentForPath])
 
   const handleEditorChange = useCallback((path: string, markdown: string) => {
-    if (seiteNurAnzeige(path)) return
+    if (seiteNurAnzeige(path) || nichtGeladenRef.current === path) return
     setEditorCacheForPath(path, markdown)
     const nextSelectedPath = selectedPathRef.current
     if (nextSelectedPath !== path) {
@@ -3237,6 +3246,12 @@ function App() {
 
       // Reload current file if it was changed externally
       if (!selectedPathAtEvent) return
+      if (nichtGeladenRef.current === selectedPathAtEvent) {
+        // Ließ sie sich nicht laden, ist sie jetzt vielleicht wieder da.
+        const betroffen = eventPaths.includes(selectedPathAtEvent) || (event.type === 'bulkChanged' && !event.paths)
+        if (betroffen && event.type !== 'deleted') setLadeVersuch((n) => n + 1)
+        return
+      }
       const pathToReload = selectedPathAtEvent
 
       const isCurrentFileChanged =
@@ -3284,9 +3299,24 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deleteInitialContentForPath, loadDirectory, removeEditorCacheForPath, setEditorCacheForPath, setInitialContentForPath])
 
+  const saveTabMarkdown = useCallback(async (paths: string[]) => {
+    for (const path of paths) {
+      if (!path.endsWith('.md')) continue
+      if (seiteNurAnzeige(path)) continue
+      const content = editorContentByPathRef.current.get(path)
+      const baseline = initialContentByPathRef.current.get(path)
+      if (content === undefined || baseline === undefined || content === baseline) continue
+      await window.ipc.invoke('workspace:writeFile', {
+        path, data: joinFrontmatter(frontmatterByPathRef.current.get(path) ?? null, content),
+      })
+      setInitialContentForPath(path, content)
+    }
+  }, [seiteNurAnzeige, setInitialContentForPath])
+
   // Load file content when selected
   useEffect(() => {
     const requestId = (fileLoadRequestIdRef.current += 1)
+    merkeLadeStand(null)
     if (!selectedPath) {
       setFileContent('')
       setEditorContent('')
@@ -3342,6 +3372,8 @@ function App() {
       setFileContent('')
       return
     }
+    // Hält der Editor den Text dieser Notiz schon, liest dies nur nach.
+    if (editorPathRef.current !== pathToLoad) merkeLadeStand({ pfad: pathToLoad, gescheitert: false })
     let cancelled = false
     ;(async () => {
       try {
@@ -3369,6 +3401,7 @@ function App() {
           readFile: () => window.ipc.invoke('workspace:readFile', { path: pathToLoad }),
         })
         if (!result) return
+        merkeLadeStand(null)
         setFileContent(result.data)
         const { raw: fm, body } = splitFrontmatter(result.data)
         frontmatterByPathRef.current.set(pathToLoad, fm)
@@ -3395,8 +3428,17 @@ function App() {
           editorPathRef.current = pathToLoad
         }
       } catch (err) {
-        console.error('Failed to load file:', err)
+        // Der Fehlertext nennt den Pfad, und der den Titel der Mitschrift.
+        console.error('Failed to load file:', seiteImmerGesperrt(pathToLoad) && err instanceof Error ? err.name : err)
         if (!cancelled && fileLoadRequestIdRef.current === requestId && selectedPathRef.current === pathToLoad) {
+          // Ab hier zeigt nichts mehr auf die vorige Notiz. Ihr automatisches Speichern steht vielleicht
+          // noch aus und fände unten einen leeren Text vor, also jetzt.
+          const vorige = editorPathRef.current
+          editorPathRef.current = null
+          merkeLadeStand({ pfad: pathToLoad, gescheitert: true })
+          if (vorige && !renameInProgressRef.current) {
+            void saveTabMarkdown([vorige]).catch((e) => console.error('Failed to save file:', e))
+          }
           setFileContent('')
           setEditorContent('')
           editorContentRef.current = ''
@@ -3407,7 +3449,7 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [selectedPath, setEditorCacheForPath, setInitialContentForPath])
+  }, [selectedPath, ladeVersuch, merkeLadeStand, saveTabMarkdown, seiteImmerGesperrt, setEditorCacheForPath, setInitialContentForPath])
 
   // Track recently opened markdown files for wiki links
   useEffect(() => {
@@ -5616,20 +5658,6 @@ function App() {
   const navigateToFile = useCallback((path: string) => {
     void navigateToView({ type: 'file', path })
   }, [navigateToView])
-
-  const saveTabMarkdown = useCallback(async (paths: string[]) => {
-    for (const path of paths) {
-      if (!path.endsWith('.md')) continue
-      if (seiteNurAnzeige(path)) continue
-      const content = editorContentByPathRef.current.get(path)
-      const baseline = initialContentByPathRef.current.get(path)
-      if (content === undefined || baseline === undefined || content === baseline) continue
-      await window.ipc.invoke('workspace:writeFile', {
-        path, data: joinFrontmatter(frontmatterByPathRef.current.get(path) ?? null, content),
-      })
-      setInitialContentForPath(path, content)
-    }
-  }, [seiteNurAnzeige, setInitialContentForPath])
 
   const switchFileTab = useCallback((path: string) => {
     const request = ++fileTabNavigationRef.current
@@ -7945,8 +7973,18 @@ function App() {
                         const noteFrontmatter = frontmatterByPathRef.current.get(notePath) ?? null
                         const linkedGoogleDoc = parseLinkedGoogleDocFrontmatter(noteFrontmatter)
                         const erzeuger = isViewingHistory ? null : gesperrterErzeuger(noteFrontmatter)
-                        const nurAnzeige = erzeuger !== null && seiteNurAnzeige(notePath)
-                        const mitschrift = istMitschrift(noteFrontmatter)
+                        const nurAnzeige = seiteNurAnzeige(notePath)
+                        const mitschrift = seiteImmerGesperrt(notePath)
+                        const nichtGeladen = ladeStand?.pfad === notePath
+                        if (nichtGeladen && ladeStand.gescheitert && !isViewingHistory) {
+                          return (
+                            <div className="flex h-full w-full items-center justify-center px-6 text-center">
+                              <p role="status" className="text-sm text-muted-foreground">
+                                Diese Notiz ließ sich nicht öffnen. Vielleicht wurde sie gerade verschoben oder gelöscht.
+                              </p>
+                            </div>
+                          )
+                        }
                         const noteContent = isViewingHistory
                           ? viewingHistoricalVersion.content
                           : editorContentByPath[notePath]
@@ -7986,7 +8024,7 @@ function App() {
                               editorSessionKey={editorSessionByPath[notePath] ?? 0}
                               frontmatter={noteFrontmatter}
                               onFrontmatterChange={(newRaw) => {
-                                if (seiteImmerGesperrt(notePath)) return
+                                if (seiteImmerGesperrt(notePath) || nichtGeladenRef.current === notePath) return
                                 frontmatterByPathRef.current.set(notePath, newRaw)
                                 // Write updated frontmatter to disk immediately
                                 const currentBody = editorContentRef.current
@@ -8002,7 +8040,7 @@ function App() {
                               onHistoryHandlersChange={(handlers) => {
                                 fileHistoryHandlersRef.current = handlers ?? null
                               }}
-                              editable={!isViewingHistory && !nurAnzeige}
+                              editable={!isViewingHistory && !nurAnzeige && !nichtGeladen}
                               nurLesen={mitschrift}
                               googleDoc={linkedGoogleDoc && !isViewingHistory ? {
                                 title: linkedGoogleDoc.title,
