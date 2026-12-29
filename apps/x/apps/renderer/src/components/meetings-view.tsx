@@ -7,10 +7,11 @@ import { Button } from '@/components/ui/button'
 import { MeetingEventContextMenu, MeetingNoteContextMenu } from '@/components/meeting-context-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { SettingsDialog } from '@/components/settings-dialog'
+import { TermineAbschnitt } from '@/components/termine-abschnitt'
 import { formatRelativeTime } from '@/lib/relative-time'
 import * as analytics from '@/lib/analytics'
 import { extractConferenceLink } from '@/lib/calendar-event'
-import { KALENDER_ENABLED } from '@/lib/feature-flags'
+import { KALENDER_ENABLED, MEETINGS_ENABLED } from '@/lib/feature-flags'
 import { ANMERKUNGEN_ROOT, MITSCHRIFTEN_ROOT } from '@/lib/mitschriften'
 import { cn } from '@/lib/utils'
 import type { MeetingTranscriptionState } from '@/hooks/useMeetingTranscription'
@@ -63,12 +64,14 @@ type MeetingNoteRow = {
   mtimeMs: number
 }
 
-type MeetingsViewProps = {
+export type MeetingsViewProps = {
   onOpenNote: (path: string) => void
   onTakeMeetingNotes: () => void
   meetingState: MeetingTranscriptionState
   meetingSummarizing?: boolean
   onOpenKalender?: () => void
+  /** VibeMind: öffnet einen Termin aus Sales; nur mit dem Schalter der VibeMind-App. */
+  onTerminOeffnen?: (kennung: string) => void
 }
 
 function isMeetingPath(path: string | undefined): boolean {
@@ -1194,7 +1197,7 @@ function getMeetingButtonLabel(state: MeetingTranscriptionState): string {
   }
 }
 
-export function MeetingsView({ onOpenNote, onTakeMeetingNotes, meetingState, meetingSummarizing = false, onOpenKalender }: MeetingsViewProps) {
+export function MeetingsView({ onOpenNote, onTakeMeetingNotes, meetingState, meetingSummarizing = false, onOpenKalender, onTerminOeffnen }: MeetingsViewProps) {
   const [notes, setNotes] = useState<MeetingNoteRow[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -1313,7 +1316,12 @@ export function MeetingsView({ onOpenNote, onTakeMeetingNotes, meetingState, mee
       </div>
       <div className="flex-1 overflow-auto">
         <div className="mx-auto w-full max-w-[1120px] px-[30px] pb-12">
-        <UpcomingEvents onOpenNote={onOpenNote} captureDisabled={isBusy || isRecording} onOpenKalender={onOpenKalender} />
+        {/* VibeMind: mit dem Schalter kommen die Termine aus Sales; Rowboats eigene Liste läuft dann gar nicht. */}
+        {MEETINGS_ENABLED ? (
+          <TermineAbschnitt onOeffnen={(kennung) => onTerminOeffnen?.(kennung)} onOpenKalender={onOpenKalender} />
+        ) : (
+          <UpcomingEvents onOpenNote={onOpenNote} captureDisabled={isBusy || isRecording} onOpenKalender={onOpenKalender} />
+        )}
         <div className="pt-6">
         {loading ? (
           <div className="flex items-center justify-center py-10">

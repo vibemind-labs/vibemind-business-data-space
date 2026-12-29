@@ -23,6 +23,7 @@ import { EMAIL_ENABLED, KALENDER_ENABLED, LOCAL_RUNTIME, SPACES_ENABLED } from '
 import { gateEmailView } from '@/lib/email-gate';
 import { kalenderAusLink } from '@/lib/kalender';
 import { todosRufZaehlen } from '@/lib/freigaben';
+import { meetingsRufZaehlen } from '@/lib/termine';
 import { SHORTCUTS, isRichTextTarget } from '@/lib/shortcuts';
 import { Keys } from '@/components/keys';
 import { useFullScreen } from '@/hooks/use-full-screen';
@@ -69,7 +70,7 @@ import { GoogleDocPickerDialog } from '@/components/google-doc-picker-dialog';
 import { NewPresentationDialog } from '@/components/new-presentation-dialog';
 import { ChatHistoryView } from '@/components/chat-history-view';
 import { TodoSeite } from '@/components/todo-seite';
-import { MeetingsView } from '@/components/meetings-view';
+import { MeetingsSeite } from '@/components/meetings-seite';
 import { KalenderView } from '@/components/kalender-view';
 import { CodeView, type ActiveCodeSession } from '@/components/code/code-view';
 import { CodeWorkspaceDrawer } from '@/components/code/workspace-drawer';
@@ -5117,6 +5118,8 @@ function App() {
   const [homeComposerFocusSignal, setHomeComposerFocusSignal] = useState(0)
   // VibeMind: jeder Weg zu „Todos“ führt auch aus einer offenen Freigabe zurück zur Liste (TodoSeite).
   const [todosRufe, setTodosRufe] = useState(0)
+  // VibeMind: ebenso führt jeder Weg zu „Meetings“ aus einem offenen Termin zurück zur Liste (MeetingsSeite).
+  const [meetingsRufe, setMeetingsRufe] = useState(0)
   const [homeComposerPreset, setHomeComposerPreset] = useState<string | undefined>(undefined)
   // Code dispatch from Home (the Helm): an optional repo lane for the to-do
   // being composed. Picking a lane makes the item a real code session
@@ -5462,6 +5465,7 @@ function App() {
 
   const navigateToView = useCallback(async (requestedView: ViewState) => {
     setTodosRufe((n) => todosRufZaehlen(n, requestedView))
+    setMeetingsRufe((n) => meetingsRufZaehlen(n, requestedView))
     let nextView = gateEmailView(requestedView)
     const current = currentViewStateRef.current
     if (current.type === 'workspace' && nextView.type === 'file') {
@@ -7775,7 +7779,8 @@ function App() {
               {sectionMounted('meetings') && (
                 <KeepAliveSection visible={activeMiddle === 'meetings'}>
                 <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                  <MeetingsView
+                  <MeetingsSeite
+                    meetingsRufe={meetingsRufe}
                     onOpenNote={(path) => navigateToFile(path)}
                     onTakeMeetingNotes={() => { void handleToggleMeeting() }}
                     meetingState={meetingTranscription.state}
