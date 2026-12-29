@@ -1,7 +1,8 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): skips the channel quarantine knowledge/Kanal/ (Teil E, fix round 4).
+// Modified for VibeMind (Flissel/rowboat vibemind): skips the channel quarantine knowledge/Kanal/ (Teil E, fix round 4) and every folder Mitschriften.
 import fs from 'fs';
 import path from 'path';
 import { WorkDir } from '../config/config.js';
+import { isMitschriftenPath } from './mitschriften.js';
 import { isQuarantinedPath } from './quarantine.js';
 
 const KNOWLEDGE_DIR = path.join(WorkDir, 'knowledge');
@@ -203,6 +204,10 @@ function scanDirectoryRecursive(dir: string): string[] {
         const fullPath = path.join(dir, entry);
         // The index text goes into graph-building and meeting-prep prompts.
         if (isQuarantinedPath(fullPath)) {
+            continue;
+        }
+        // Same reason: title and path of a Mitschrift would reach a model.
+        if (isMitschriftenPath(fullPath)) {
             continue;
         }
         const stat = fs.statSync(fullPath);

@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): skips the channel quarantine knowledge/Kanal/ (Teil E, fix round 4).
+// Modified for VibeMind (Flissel/rowboat vibemind): skips the channel quarantine knowledge/Kanal/ (Teil E, fix round 4); notes in a folder Mitschriften are never live.
 import fs from 'fs/promises';
 import path from 'path';
 import { LiveNoteSchema, type LiveNote } from '@x/shared/dist/live-note.js';
@@ -6,6 +6,7 @@ import { WorkDir } from '../../config/config.js';
 import { withFileLock } from '../file-lock.js';
 import { splitFrontmatter, joinFrontmatter } from '../../application/lib/parse-frontmatter.js';
 import * as workspace from '../../workspace/workspace.js';
+import { isMitschriftenPath } from '../mitschriften.js';
 import { isQuarantinedPath } from '../quarantine.js';
 
 const KNOWLEDGE_DIR = path.join(WorkDir, 'knowledge');
@@ -37,6 +38,8 @@ export async function fetchLiveNote(filePath: string): Promise<LiveNote | null> 
     // scheduler, the event consumer, the runner and the list all load notes
     // through here.
     if (isQuarantinedPath(absPath(filePath))) return null;
+    // Nor is a Mitschrift or a remark on one: a run would send it to a model.
+    if (isMitschriftenPath(absPath(filePath))) return null;
     let content: string;
     try {
         content = await fs.readFile(absPath(filePath), 'utf-8');

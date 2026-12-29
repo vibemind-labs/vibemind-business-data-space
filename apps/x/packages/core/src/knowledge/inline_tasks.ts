@@ -1,4 +1,4 @@
-// Modified for VibeMind (Flissel/rowboat vibemind): detection helpers moved to autorun-triggers.ts; scanner skips knowledge/Kanal/ (Teil E).
+// Modified for VibeMind (Flissel/rowboat vibemind): detection helpers moved to autorun-triggers.ts; scanner skips knowledge/Kanal/ (Teil E) and every folder Mitschriften.
 import fs from 'fs';
 import path from 'path';
 import { CronExpressionParser } from 'cron-parser';
@@ -11,6 +11,7 @@ import { createLanguageModel } from '../models/models.js';
 import { inlineTask } from '@x/shared';
 import { captureLlmUsage } from '../analytics/usage.js';
 import { withUseCase } from '../analytics/use_case.js';
+import { isMitschriftenPath } from './mitschriften.js';
 import { isQuarantinedPath } from './quarantine.js';
 // Modified for VibeMind (Flissel/rowboat vibemind): frontmatter + fence detection
 // shared with the channel/background write guards (Teil E) — one parser.
@@ -76,6 +77,8 @@ export function scanDirectoryRecursive(dir: string): string[] {
         const fullPath = path.join(dir, entry);
         // VibeMind Teil E: channel output never feeds the inline-task agent.
         if (isQuarantinedPath(fullPath)) continue;
+        // A task block sends the whole note to a model.
+        if (isMitschriftenPath(fullPath)) continue;
         const stat = fs.statSync(fullPath);
         if (stat.isDirectory()) {
             files.push(...scanDirectoryRecursive(fullPath));
