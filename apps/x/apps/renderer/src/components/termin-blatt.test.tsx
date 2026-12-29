@@ -61,6 +61,8 @@ describe('TerminBlatt', () => {
     melde('da')
     melde('nicht-erreichbar')
     expect(satz()).toBe('Sales ist nicht erreichbar. Hast du gerade Pause, Weiter oder Notbremse gedrückt? Dann ist unklar, ob es ankam. Sieh mit „Erneut versuchen“ nach oder nimm den Bot im Meeting selbst heraus.')
+    // Der lange Satz bricht auch auf breiten Fenstern um.
+    expect(screen.getByRole('status').className).toContain('max-w-prose')
     calls = []
     fireEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }))
     expect(calls).toEqual([['meetings:aktion', { aktion: 'erneut' }]])

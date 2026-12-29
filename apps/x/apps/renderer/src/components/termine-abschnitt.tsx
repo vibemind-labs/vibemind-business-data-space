@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
+import type { ipc } from '@x/shared'
 import { Calendar, ChevronRight } from 'lucide-react'
 import { useSalesListe, type ListenAnschluss } from '@/hooks/use-sales-liste'
 import { KALENDER_ENABLED } from '@/lib/feature-flags'
-import { TERMINE_TEXT, TERMIN_STAND_TEXT, letzterTagText, nachTagen, uhrzeitText, type TerminEintrag } from '@/lib/termine'
+import { TERMINE_TEXT, TERMIN_STAND_TEXT, beginnText, letzterTagText, nachTagen } from '@/lib/termine'
 
-const TERMINE: ListenAnschluss<TerminEintrag> = {
+const TERMINE: ListenAnschluss<ipc.TerminEintrag> = {
   holen: () => window.ipc.invoke('meetings:termine', null),
   standHoeren: (melde) => window.ipc.on('meetings:stand', (e) => melde(e.stand)),
 }
@@ -25,7 +26,7 @@ function Knopf({ onClick, children }: { onClick?: () => void; children: ReactNod
   )
 }
 
-function Zeile({ termin, onOeffnen }: { termin: TerminEintrag; onOeffnen: (kennung: string) => void }) {
+function Zeile({ termin, geholt, onOeffnen }: { termin: ipc.TerminEintrag; geholt: number; onOeffnen: (kennung: string) => void }) {
   return (
     <button
       type="button"
@@ -33,7 +34,7 @@ function Zeile({ termin, onOeffnen }: { termin: TerminEintrag; onOeffnen: (kennu
       onClick={() => onOeffnen(termin.kennung)}
       className="group flex w-full items-center gap-3 border-b border-border/50 px-4 py-2.5 text-left transition-colors duration-100 last:border-b-0 hover:bg-muted/20"
     >
-      <span className="shrink-0 text-sm tabular-nums text-muted-foreground">{uhrzeitText(termin.beginn)}</span>
+      <span className="shrink-0 whitespace-nowrap text-sm tabular-nums text-muted-foreground">{beginnText(termin.beginn, geholt)}</span>
       <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{termin.titel}</span>
       <span
         className={`flex shrink-0 items-center gap-1.5 text-xs ${termin.stand === 'pruefen' ? 'font-medium text-amber-700 dark:text-amber-500' : 'text-muted-foreground'}`}
@@ -79,7 +80,7 @@ function Inhalt({ onOeffnen, onOpenKalender }: TermineAbschnittProps) {
         <div key={tag}>
           <h4 className="pb-1.5 text-[13px] font-medium text-muted-foreground">{tag}</h4>
           <div className="overflow-hidden rounded-xl border border-border/60 bg-card">
-            {termine.map((t) => <Zeile key={t.kennung} termin={t} onOeffnen={onOeffnen} />)}
+            {termine.map((t) => <Zeile key={t.kennung} termin={t} geholt={geholt} onOeffnen={onOeffnen} />)}
           </div>
         </div>
       ))}

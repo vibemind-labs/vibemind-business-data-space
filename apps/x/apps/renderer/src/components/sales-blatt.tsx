@@ -82,7 +82,7 @@ export function SalesBlatt({ anschluss, texte, abgelehnt, kopf, testId }: SalesB
         className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-8 text-center"
       >
         {satz && (
-          <p role="status" className="text-sm text-muted-foreground">
+          <p role="status" className="max-w-prose text-sm text-muted-foreground">
             {satz}
           </p>
         )}

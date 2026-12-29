@@ -1,17 +1,20 @@
-import { flags } from '@x/shared'
-import { describe, expect, it } from 'vitest'
-import { TERMIN_STAND_TEXT, letzterTagText, meetingsRufZaehlen, nachTagen, uhrzeitText, type TerminEintrag } from './termine'
+import { flags, type ipc } from '@x/shared'
+import { describe, expect, it, vi } from 'vitest'
+import { TERMIN_STAND_TEXT, beginnText, letzterTagText, meetingsRufZaehlen, nachTagen } from './termine'
 
-/** Ortszeit; jeder Rechner liest die Liste in seiner eigenen. */
+// Feste Zone, sonst bewiese der Test zur Zeitumstellung auf einem Rechner ohne Umstellung nichts.
+vi.stubEnv('TZ', 'Europe/Berlin')
+
+/** Ortszeit, hier also Berlin. */
 const zeit = (j: number, m: number, t: number, h = 0, min = 0) => new Date(j, m - 1, t, h, min)
-const termin = (titel: string, beginn: Date): TerminEintrag => ({
+const termin = (titel: string, beginn: Date): ipc.TerminEintrag => ({
   kennung: '0a1b2c3d-1111-5222-8333-444455556666',
   titel,
   beginn: beginn.toISOString(),
   ende: new Date(beginn.getTime() + 3_600_000).toISOString(),
   stand: 'kommt',
 })
-const tage = (eintraege: TerminEintrag[], jetzt: Date) =>
+const tage = (eintraege: ipc.TerminEintrag[], jetzt: Date) =>
   nachTagen(eintraege, jetzt.getTime()).map(({ tag, eintraege: e }) => [tag, ...e.map((x) => x.titel)])
 
 describe('nachTagen', () => {
@@ -43,9 +46,11 @@ describe('nachTagen', () => {
   })
 
   it('zählt Kalendertage, auch über die Zeitumstellung', () => {
-    expect(tage([termin('A', zeit(2026, 10, 26, 0, 30)), termin('B', zeit(2026, 3, 30, 0, 30))], zeit(2026, 10, 25, 0, 10)))
-      .toEqual([['Heute', 'B'], ['Morgen', 'A']])
-    expect(tage([termin('A', zeit(2026, 3, 30, 0, 30))], zeit(2026, 3, 29, 23, 50))).toEqual([['Morgen', 'A']])
+    // Der 29.03. hat in Berlin 23 Stunden, der 25.10. hat 25; sonst wirkt die feste Zone nicht.
+    expect(zeit(2026, 3, 30).getTime() - zeit(2026, 3, 29).getTime()).toBe(23 * 3_600_000)
+    expect(zeit(2026, 10, 26).getTime() - zeit(2026, 10, 25).getTime()).toBe(25 * 3_600_000)
+    expect(tage([termin('A', zeit(2026, 3, 30, 0, 30))], zeit(2026, 3, 29, 0, 10))).toEqual([['Morgen', 'A']])
+    expect(tage([termin('A', zeit(2026, 10, 26, 23, 30))], zeit(2026, 10, 25, 0, 10))).toEqual([['Morgen', 'A']])
   })
 })
 
@@ -54,9 +59,14 @@ it('der letzte Tag der Liste ist der dritte nach heute', () => {
   expect(letzterTagText(zeit(2026, 12, 29, 23, 59).getTime())).toBe('Freitag, 01.01.')
 })
 
-it('die Uhrzeit steht zweistellig in Ortszeit', () => {
-  expect(uhrzeitText(zeit(2026, 12, 29, 9, 5).toISOString())).toBe('09:05')
-  expect(uhrzeitText(zeit(2026, 12, 29, 0, 0).toISOString())).toBe('00:00')
+it('die Uhrzeit steht zweistellig in Ortszeit; begann der Termin vor heute, steht der Tag davor', () => {
+  const jetzt = zeit(2026, 12, 30, 0, 5).getTime()
+  const text = (beginn: Date) => beginnText(beginn.toISOString(), jetzt)
+  expect(text(zeit(2026, 12, 30, 9, 5))).toBe('09:05')
+  expect(text(zeit(2026, 12, 30, 0, 0))).toBe('00:00')
+  expect(text(zeit(2026, 12, 31, 9, 5))).toBe('09:05')
+  expect(text(zeit(2026, 12, 29, 23, 0))).toBe('gestern 23:00')
+  expect(text(zeit(2026, 12, 28, 23, 0))).toBe('28.12. 23:00')
 })
 
 it('jeder Stand hat genau den vereinbarten Text', () => {

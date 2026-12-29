@@ -79,6 +79,19 @@ describe('TermineAbschnitt', () => {
     expect(zeilen().map(([, titel]) => titel)).toEqual(['Seit gestern', 'Heute früh'])
   })
 
+  it('ein laufender Termin bekommt nach Mitternacht „gestern“, noch einen Tag später das Datum vor die Uhrzeit', async () => {
+    vi.setSystemTime(new Date(2026, 11, 28, 23, 59, 30))
+    await zeige(liste([termin(A, new Date(2026, 11, 28, 23), { stand: 'laeuft' })]))
+    const zeit = () => zeilen()[0][0]
+    expect(zeit()).toBe('23:00')
+    await ruhe(60_000)
+    expect(zeit()).toBe('gestern 23:00')
+    expect(screen.getByText('gestern 23:00').className).toContain('whitespace-nowrap')
+    vi.setSystemTime(new Date(2026, 11, 30, 0, 1))
+    await ruhe(60_000)
+    expect(zeit()).toBe('28.12. 23:00')
+  })
+
   it('nach Mitternacht rücken die Tage beim nächsten Holen weiter', async () => {
     vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 30))
     await zeige(liste([termin(A, new Date(2027, 0, 1, 10))]))

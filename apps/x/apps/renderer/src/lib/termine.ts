@@ -1,7 +1,5 @@
 import type { flags, ipc } from '@x/shared'
 
-export type TerminEintrag = ipc.IPCChannels['meetings:termine']['res']['eintraege'][number]
-
 /** Der Satz je Meldung der voice-App, in der Liste und an der Stelle des Blattes; `null` = kein Hinweis. */
 export const TERMINE_TEXT = {
   laedt: 'Termine werden geladen …',
@@ -33,8 +31,13 @@ const datum = (d: Date) => d.toLocaleDateString('de-DE', { day: '2-digit', month
 /** Zählt Kalendertage der Ortszeit; Stunden und Zeitumstellung spielen keine Rolle. */
 const tagNummer = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000
 
-export function uhrzeitText(zeit: string): string {
-  return new Date(zeit).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+/** Die Uhrzeit des Beginns; liegt er vor heute, mit dem Tag davor: „gestern 23:00“, „28.12. 23:00“. */
+export function beginnText(zeit: string, jetzt: number): string {
+  const beginn = new Date(zeit)
+  const uhrzeit = beginn.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+  const tageHer = tagNummer(new Date(jetzt)) - tagNummer(beginn)
+  if (tageHer <= 0) return uhrzeit
+  return `${tageHer === 1 ? 'gestern' : datum(beginn)} ${uhrzeit}`
 }
 
 /** Der letzte Tag, für den die Liste gilt, etwa „Donnerstag, 31.12.“. */
@@ -45,9 +48,9 @@ export function letzterTagText(jetzt: number): string {
 }
 
 /** Die Termine je Tag, früheste zuerst. Was vor heute begann, läuft noch und steht deshalb unter „Heute“. */
-export function nachTagen(eintraege: TerminEintrag[], jetzt: number): Array<{ tag: string; eintraege: TerminEintrag[] }> {
+export function nachTagen(eintraege: ipc.TerminEintrag[], jetzt: number): Array<{ tag: string; eintraege: ipc.TerminEintrag[] }> {
   const heute = tagNummer(new Date(jetzt))
-  const tage: Array<{ tag: string; eintraege: TerminEintrag[] }> = []
+  const tage: Array<{ tag: string; eintraege: ipc.TerminEintrag[] }> = []
   for (const e of [...eintraege].sort((a, b) => Date.parse(a.beginn) - Date.parse(b.beginn))) {
     const beginn = new Date(e.beginn)
     const abstand = tagNummer(beginn) - heute
