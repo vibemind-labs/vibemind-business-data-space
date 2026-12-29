@@ -11,6 +11,7 @@ import { formatRelativeTime } from '@/lib/relative-time'
 import * as analytics from '@/lib/analytics'
 import { extractConferenceLink } from '@/lib/calendar-event'
 import { KALENDER_ENABLED } from '@/lib/feature-flags'
+import { ANMERKUNGEN_ROOT, MITSCHRIFTEN_ROOT } from '@/lib/mitschriften'
 import { cn } from '@/lib/utils'
 import type { MeetingTranscriptionState } from '@/hooks/useMeetingTranscription'
 
@@ -54,7 +55,11 @@ type PrepResult = {
 type MeetingNoteRow = {
   path: string
   name: string
+  /** Ordner einer Mitschrift aus Sales; leer bei Rowboats eigenen Notizen. */
+  art: string
   dateLabel: string
+  /** Tag des Termins (JJJJ-MM-TT); ohne Tag im Pfad der Tag der letzten Änderung. */
+  tag: string
   mtimeMs: number
 }
 
@@ -67,7 +72,8 @@ type MeetingsViewProps = {
 }
 
 function isMeetingPath(path: string | undefined): boolean {
-  return typeof path === 'string' && (path === MEETINGS_ROOT || path.startsWith(`${MEETINGS_ROOT}/`))
+  return typeof path === 'string'
+    && [MEETINGS_ROOT, MITSCHRIFTEN_ROOT].some((root) => path === root || path.startsWith(`${root}/`))
 }
 
 function isCalendarPath(path: string | undefined): boolean {
@@ -1145,6 +1151,35 @@ function formatDateLabel(label: string): string {
   })
 }
 
+async function readNoteFiles(root: string) {
+  const exists = await window.ipc.invoke('workspace:exists', { path: root })
+  if (!exists.exists) return []
+  const entries = await window.ipc.invoke('workspace:readdir', {
+    path: root,
+    opts: { recursive: true, includeHidden: false, includeStats: true },
+  })
+  return entries.filter((entry) => entry.kind === 'file' && entry.name.endsWith('.md'))
+}
+
+type NoteFile = Awaited<ReturnType<typeof readNoteFiles>>[number]
+
+function noteRow(entry: NoteFile, name: string, art: string, datum: string): MeetingNoteRow {
+  const mtimeMs = entry.stat?.mtimeMs ?? 0
+  return { path: entry.path, name, art, dateLabel: formatDateLabel(datum), tag: datum || localDateKey(new Date(mtimeMs)), mtimeMs }
+}
+
+function meetingRow(entry: NoteFile): MeetingNoteRow {
+  const parts = entry.path.slice(`${MEETINGS_ROOT}/`.length).split('/')
+  return noteRow(entry, formatMeetingName(entry.name), '', parts.find((part) => /^\d{4}-\d{2}-\d{2}$/.test(part)) ?? '')
+}
+
+/** Eine Mitschrift aus Sales: `<Art>/<JJJJ-MM-TT> <Titel>.md`. */
+function mitschriftRow(entry: NoteFile): MeetingNoteRow {
+  const parts = entry.path.slice(`${MITSCHRIFTEN_ROOT}/`.length).split('/')
+  const [, datum = '', titel] = /^(?:(\d{4}-\d{2}-\d{2}) )?(.*)\.md$/.exec(entry.name) ?? []
+  return noteRow(entry, titel ?? entry.name, parts.length > 1 ? parts[0] : '', datum)
+}
+
 function getMeetingButtonLabel(state: MeetingTranscriptionState): string {
   switch (state) {
     case 'connecting':
@@ -1167,39 +1202,17 @@ export function MeetingsView({ onOpenNote, onTakeMeetingNotes, meetingState, mee
   const loadNotes = useCallback(async () => {
     setLoading(true)
     try {
-      const exists = await window.ipc.invoke('workspace:exists', { path: MEETINGS_ROOT })
-      if (!exists.exists) {
-        setNotes([])
-        setError(null)
-        return
-      }
-
-      const entries = await window.ipc.invoke('workspace:readdir', {
-        path: MEETINGS_ROOT,
-        opts: {
-          recursive: true,
-          includeHidden: false,
-          includeStats: true,
-        },
-      })
-
-      const rows = entries
-	        .filter((entry) => entry.kind === 'file' && entry.name.endsWith('.md'))
-	        // Generated prep notes live under Meetings/prep/ — they're upcoming
-	        // prep, not past meeting notes, so keep them out of this table.
-	        .filter((entry) => !entry.path.startsWith(`${MEETINGS_ROOT}/prep/`))
-	        .map((entry) => {
-	          const relative = entry.path.slice(`${MEETINGS_ROOT}/`.length)
-	          const parts = relative.split('/')
-	          const dateFolder = parts.find((part) => /^\d{4}-\d{2}-\d{2}$/.test(part)) ?? ''
-	          return {
-	            path: entry.path,
-	            name: formatMeetingName(entry.name),
-	            dateLabel: formatDateLabel(dateFolder),
-	            mtimeMs: entry.stat?.mtimeMs ?? 0,
-	          } satisfies MeetingNoteRow
-        })
+      const [meetings, alleMitschriften] = await Promise.all([readNoteFiles(MEETINGS_ROOT), readNoteFiles(MITSCHRIFTEN_ROOT)])
+      const mitschriften = alleMitschriften.filter((entry) => !entry.path.startsWith(`${ANMERKUNGEN_ROOT}/`))
+      const rows = meetings
+        // Generated prep notes live under Meetings/prep/ — they're upcoming
+        // prep, not past meeting notes, so keep them out of this table.
+        .filter((entry) => !entry.path.startsWith(`${MEETINGS_ROOT}/prep/`))
+        .map(meetingRow)
+        .concat(mitschriften.map(mitschriftRow))
         .sort((a, b) => {
+          // Eine Mitschrift schreibt ihr Lauf auch Wochen später neu. Ohne Mitschriften bleibt die bisherige Reihenfolge.
+          if (mitschriften.length > 0 && a.tag !== b.tag) return b.tag.localeCompare(a.tag)
           if (b.mtimeMs !== a.mtimeMs) return b.mtimeMs - a.mtimeMs
           return b.path.localeCompare(a.path)
         })
@@ -1255,6 +1268,7 @@ export function MeetingsView({ onOpenNote, onTakeMeetingNotes, meetingState, mee
     }
   }, [loadNotes])
 
+  const mitArt = notes.some((note) => note.art !== '')
   const isBusy = meetingState === 'connecting' || meetingState === 'stopping' || meetingSummarizing
   const isRecording = meetingState === 'recording'
 
@@ -1309,13 +1323,15 @@ export function MeetingsView({ onOpenNote, onTakeMeetingNotes, meetingState, mee
           <div className="overflow-hidden rounded-xl border border-border/60 bg-card">
             <table className="w-full table-fixed border-collapse">
               <colgroup>
-                <col className="w-[56%]" />
-                <col className="w-[20%]" />
-                <col className="w-[24%]" />
+                <col className={mitArt ? 'w-[44%]' : 'w-[56%]'} />
+                {mitArt && <col className="w-[20%]" />}
+                <col className={mitArt ? 'w-[17%]' : 'w-[20%]'} />
+                <col className={mitArt ? 'w-[19%]' : 'w-[24%]'} />
               </colgroup>
               <thead>
                 <tr className="border-b border-border/60 bg-muted/30 text-left">
                   <th className="px-4 py-3 text-[13px] text-muted-foreground">Note</th>
+                  {mitArt && <th className="px-4 py-3 text-[13px] text-muted-foreground">Art</th>}
                   <th className="px-4 py-3 text-[13px] text-muted-foreground">Date</th>
                   <th className="px-4 py-3 text-[13px] text-muted-foreground">Updated</th>
                 </tr>
@@ -1333,6 +1349,7 @@ export function MeetingsView({ onOpenNote, onTakeMeetingNotes, meetingState, mee
                           <span className="block truncate">{note.name}</span>
                         </button>
                       </td>
+                      {mitArt && <td className="truncate px-4 py-3 align-top text-sm text-muted-foreground" title={note.art}>{note.art}</td>}
                       <td className="px-4 py-3 align-top text-sm text-muted-foreground">{note.dateLabel}</td>
                       <td className="px-4 py-3 align-top text-sm text-muted-foreground">
                         {note.mtimeMs > 0 ? (formatRelativeTime(new Date(note.mtimeMs).toISOString()) || '—') : '—'}
