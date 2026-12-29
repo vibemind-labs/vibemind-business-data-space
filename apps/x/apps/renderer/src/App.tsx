@@ -7138,11 +7138,31 @@ function App() {
   const openWikiLink = useCallback(async (wikiPath: string) => {
     const { path: basePath } = splitWikiFragment(normalizeWikiPath(wikiPath))
     if (!basePath) return
-    const resolvedPath = await ensureWikiFile(wikiPath)
-    if (resolvedPath) {
-      navigateToFile(resolvedPath)
+    const resolvedPath = resolveWikiFilePath(wikiPath)
+    if (!resolvedPath) return
+    try {
+      const { exists } = await window.ipc.invoke('workspace:exists', { path: resolvedPath })
+      if (exists) {
+        navigateToFile(resolvedPath)
+        return
+      }
+    } catch (err) {
+      console.error('Failed to open wiki link target:', err)
+      return
     }
-  }, [ensureWikiFile, navigateToFile])
+    // Ein Klick legt nichts an: Meist ist die Notiz gelöscht oder umbenannt und käme leer zurück.
+    const anlegbar = canCreateWikiTarget(resolvedPath) && !istMitschriftPfad(resolvedPath)
+    toast('Diese Notiz gibt es nicht.', {
+      id: 'verweis-ohne-notiz',
+      description: 'Vielleicht wurde sie gelöscht oder umbenannt.',
+      action: anlegbar ? {
+        label: 'Neu anlegen',
+        onClick: () => {
+          void ensureWikiFile(wikiPath).then((pfad) => { if (pfad) navigateToFile(pfad) })
+        },
+      } : undefined,
+    })
+  }, [ensureWikiFile, navigateToFile, resolveWikiFilePath])
 
   const wikiLinkConfig = React.useMemo(() => ({
     files: knowledgeGraphFiles,
