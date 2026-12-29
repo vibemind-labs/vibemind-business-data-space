@@ -925,6 +925,12 @@ export function setupIpcHandlers() {
     'freigaben:aktion': async () => {
       return { ok: false };
     },
+    'meetings:lage': async () => {
+      return { ok: false };
+    },
+    'meetings:aktion': async () => {
+      return { ok: false };
+    },
     'app:consumePendingDeepLink': async () => {
       return { url: consumePendingDeepLink() };
     },

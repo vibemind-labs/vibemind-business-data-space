@@ -78,6 +78,8 @@ contextBridge.exposeInMainWorld('featureFlags', {
   vibemindKalender: flags.kalenderEnabled(process.argv),
   // Freigaben aus Sales auf der Todo-Seite: ebenso nur mit dem Argument der VibeMind-App.
   vibemindFreigaben: flags.freigabenEnabled(process.argv),
+  // Bericht und Handbuch einer Mitschrift aus Sales: ebenso nur mit dem Argument der VibeMind-App.
+  vibemindMeetings: flags.meetingsEnabled(process.argv),
 });
 
 contextBridge.exposeInMainWorld('electronUtils', {

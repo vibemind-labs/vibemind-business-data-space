@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { UseCase } from './analytics.js';
-import { KALENDER_STAENDE } from './flags.js';
+import { KALENDER_STAENDE, MITSCHRIFT_KENNUNG } from './flags.js';
 import { DeckOutline, DeckOutlineSlide, EditSlideRequest, GenerateDeckOutlineRequest, GenerateSlideRequest } from './deck.js';
 import { RelPath, Encoding, Stat, DirEntry, ReaddirOptions, ReadFileResult, WorkspaceChangeEvent, WriteFileOptions, WriteFileResult, RemoveOptions } from './workspace.js';
 import { ListToolsResponse } from './mcp.js';
@@ -1326,6 +1326,24 @@ export const ipcSchemas = {
     res: z.object({ ok: z.boolean() }),
   },
   'freigaben:stand': {
+    req: z.object({ stand: z.enum(KALENDER_STAENDE) }),
+    res: z.null(),
+  },
+  // VibeMind: Bericht und Handbuch einer Mitschrift, als Blatt aus Sales wie bei den Freigaben. Rowboat nennt nur Seite
+  // und Kennung; den Weg in Sales baut allein die App.
+  'meetings:lage': {
+    req: z.object({
+      seite: z.enum(['bericht', 'handbuch']),
+      kennung: z.string().regex(MITSCHRIFT_KENNUNG),
+      ...AnsichtLageFelder,
+    }),
+    res: z.object({ ok: z.boolean() }),
+  },
+  'meetings:aktion': {
+    req: z.object({ aktion: z.enum(['in-sales', 'erneut']) }),
+    res: z.object({ ok: z.boolean() }),
+  },
+  'meetings:stand': {
     req: z.object({ stand: z.enum(KALENDER_STAENDE) }),
     res: z.null(),
   },

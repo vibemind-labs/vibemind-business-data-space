@@ -19,7 +19,17 @@ export function freigabenEnabled(argv: readonly string[]): boolean {
   return argv.includes(FREIGABEN_ARG);
 }
 
-/** Was die voice-App über ihre Blätter aus Sales meldet (Kanäle `kalender:stand` und `freigaben:stand`). */
+/** VibeMind: Startargument, mit dem die voice-App Bericht und Handbuch einer Mitschrift aus Sales einschaltet. */
+export const MEETINGS_ARG = '--vibemind-meetings';
+
+export function meetingsEnabled(argv: readonly string[]): boolean {
+  return argv.includes(MEETINGS_ARG);
+}
+
+/** Die Kennung einer Mitschrift in Sales: eine UUID, klein geschrieben. */
+export const MITSCHRIFT_KENNUNG = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** Was die voice-App über ihre Blätter aus Sales meldet (Kanäle `kalender:stand`, `freigaben:stand`, `meetings:stand`). */
 export const KALENDER_STAENDE = [
   'laedt',
   'da',

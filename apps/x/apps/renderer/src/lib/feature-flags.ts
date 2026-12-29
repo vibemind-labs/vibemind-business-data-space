@@ -21,3 +21,6 @@ export const KALENDER_ENABLED: boolean = window.featureFlags?.vibemindKalender =
 
 // Freigaben aus Sales auf der Todo-Seite (VibeMind): nur die VibeMind-App setzt den Schalter.
 export const FREIGABEN_ENABLED: boolean = window.featureFlags?.vibemindFreigaben === true;
+
+// Bericht, Handbuch und Anmerkung an einer Mitschrift aus Sales (VibeMind): nur die VibeMind-App setzt den Schalter.
+export const MEETINGS_ENABLED: boolean = window.featureFlags?.vibemindMeetings === true;

@@ -47,6 +47,8 @@ declare global {
       vibemindKalender?: boolean;
       /** True only when the VibeMind app passed its approvals start argument (FREIGABEN_ARG). */
       vibemindFreigaben?: boolean;
+      /** True only when the VibeMind app passed its meetings start argument (MEETINGS_ARG). */
+      vibemindMeetings?: boolean;
     };
   }
 }
