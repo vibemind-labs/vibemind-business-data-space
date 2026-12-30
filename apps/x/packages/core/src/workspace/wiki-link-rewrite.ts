@@ -115,7 +115,9 @@ export async function rewriteWikiLinksForRenamedKnowledgeFile(
       });
       rewrittenFiles += 1;
     } catch (error) {
-      console.error('Failed to rewrite wiki links in file:', relativePath, error);
+      // Pfad und Fehlertext nennen den Titel der Notiz, deshalb nur die Fehlerart.
+      const { code, name } = error as NodeJS.ErrnoException;
+      console.error('Failed to rewrite wiki links in a file:', code ?? name);
     }
   }
 

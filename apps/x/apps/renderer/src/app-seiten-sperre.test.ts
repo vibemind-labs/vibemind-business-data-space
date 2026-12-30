@@ -42,9 +42,9 @@ describe('Sperre für erzeugte Seiten in App.tsx', () => {
 })
 
 describe('Mitschriften in App.tsx', () => {
-  it('schreibt die Kopfdaten einer Mitschrift weder in den Zwischenspeicher noch auf die Platte', () => {
+  it('schreibt die Kopfdaten einer gesperrten Seite weder in den Zwischenspeicher noch auf die Platte', () => {
     const kopf = stueck('onFrontmatterChange={(newRaw) => {', 'frontmatterByPathRef.current.set(notePath, newRaw)')
-    expect(kopf).toContain('if (seiteImmerGesperrt(notePath) || nichtGeladenRef.current === notePath) return')
+    expect(kopf).toContain('if (seiteNurAnzeige(notePath) || nichtGeladenRef.current === notePath) return')
   })
 
   it('stellt keine frühere Fassung einer Mitschrift wieder her', () => {

@@ -995,7 +995,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       ordered.push(normalized)
     }
 
-    wikiLinks.recent.forEach(addPath)
+    // Zuletzt geöffnete zuerst, aber nur, was es noch gibt.
+    const vorhanden = new Set(wikiLinks.files.map(normalizeWikiPath))
+    wikiLinks.recent.filter((path) => vorhanden.has(normalizeWikiPath(path))).forEach(addPath)
     wikiLinks.files.forEach(addPath)
 
     return ordered
@@ -1317,7 +1319,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const normalized = normalizeWikiPath(path)
     if (!normalized) return
     const finalPath = ensureMarkdownExtension(normalized)
-    void wikiLinks?.onCreate?.(finalPath)
+    // Nur „Create“ legt an. Ein Vorschlag aus der Liste kann gerade gelöscht worden sein und käme leer zurück.
+    if (canCreate && finalPath === createCandidate) void wikiLinks?.onCreate?.(finalPath)
 
     editor
       .chain()
@@ -1330,7 +1333,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
 
     setActiveWikiLink(null)
     setAnchorPosition(null)
-  }, [editor, activeWikiLink, wikiLinks])
+  }, [editor, activeWikiLink, wikiLinks, canCreate, createCandidate])
 
   useEffect(() => {
     handleSelectWikiLinkRef.current = handleSelectWikiLink
